@@ -1,8 +1,8 @@
 import type { ApiConnection, ApiNode, TopologyResponse } from '../types/topology'
-import { authorize, getAccessibleSegmentIds } from '../access/accessControl'
+import { authorize } from '../access/accessControl'
 import { AccessError } from '../access/errors'
-import { logEvent } from '../access/audit'
 import { authService } from './authService'
+import { auditService } from './auditService'
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)
   ?? '/api';
@@ -21,22 +21,14 @@ async function request<T>(url: string, config?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-const logDenied = (operation: string, reason: string) => {
-  const account = authService.getAccount();
-  logEvent({
-    actor: account && { actorId: account.id, actorLogin: account.login, orgId: account.orgId },
-    action: 'access_denied',
-    resource: operation,
-    details: reason,
-    result: 'denied',
-  });
-};
+const logDenied = (operation: Parameters<typeof authorize>[2]) => auditService.reportDenied(operation);
 
 export interface TopologyImportPreview {
   importId: string;
   nodeCount: number;
   connectionCount: number;
   expiresInSeconds: number;
+  sha256: string;
 }
 
 export const topologyService = {
@@ -52,7 +44,7 @@ export const topologyService = {
     const account = authService.getAccount();
     const decision = authorize(session, account, 'topology:read');
     if (!decision.allowed || !account) {
-      logDenied('topology:read', decision.reason ?? 'Требуется аутентификация');
+      await logDenied('topology:read');
       throw new AccessError(decision);
     }
 
@@ -80,6 +72,15 @@ export const topologyService = {
     body: JSON.stringify(connection),
   }),
 
+  searchTopology: (query: string) => request<{ matchedNodes: number; matchedConnections: number }>(
+    `${BASE_URL}/topology/search`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
+    },
+  ),
+
   stageImport: (content: string) => request<TopologyImportPreview>(`${BASE_URL}/topology/imports`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -102,31 +103,17 @@ export const topologyService = {
     const account = authService.getAccount();
     if (!account) {
       const fallback = { allowed: false, reason: 'Требуется аутентификация' } as const;
-      logDenied('topology:export', fallback.reason);
+      await logDenied('topology:export');
       throw new AccessError(fallback);
     }
 
-    const segmentIds = getAccessibleSegmentIds(account);
-    const visible = await topologyService.getTopology();
-    const nodeCount = visible.nodes.filter((n) => !n.parent).length;
-
-    const decision = authorize(session, account, 'topology:export', { exportNodeCount: nodeCount });
+    const decision = authorize(session, account, 'topology:export');
     if (!decision.allowed) {
-      logDenied('topology:export', decision.reason ?? '');
+      await logDenied('topology:export');
       throw new AccessError(decision);
     }
-
-    logEvent({
-      actor: account && { actorId: account.id, actorLogin: account.login, orgId: account.orgId },
-      action: 'topology_exported',
-      resource: 'topology',
-      details: `Выгружено узлов: ${nodeCount}, сегменты: ${segmentIds.join(', ') || '—'}`,
+    return request<{ fileName: string; content: string }>(`${BASE_URL}/topology/export`, {
+      method: 'POST',
     });
-
-    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    return {
-      fileName: `topology-${account!.login}-${stamp}.json`,
-      content: JSON.stringify(visible, null, 2),
-    };
   },
 };

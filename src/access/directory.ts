@@ -33,7 +33,7 @@ export const getProjectById = (projectId: string): Project | undefined =>
   projects.find((p) => p.id === projectId);
 
 export const getAccountsOfOrg = (orgId: string): PublicAccount[] =>
-  accounts.filter((a) => a.orgId === orgId).map(({ password: _password, ...rest }) => rest);
+  accounts.filter((a) => a.orgId === orgId);
 
 export const getAccountById = (accountId: string): Account | undefined =>
   accounts.find((a) => a.id === accountId);
@@ -50,13 +50,11 @@ export const createAccountRecord = (input: {
   role: Account['role'];
   orgId: string;
   assignedProjectIds: string[];
-  password: string;
 }): PublicAccount => {
   const account: Account = { id: nextId('acc'), ...input };
   accounts = [...accounts, account];
   emit();
-  const { password: _password, ...pub } = account;
-  return pub;
+  return account;
 };
 
 export const updateAccountRecord = (
@@ -83,6 +81,3 @@ export const createProjectRecord = (input: {
 
 export const loginExists = (login: string): boolean =>
   accounts.some((a) => a.login.toLowerCase() === login.toLowerCase());
-
-export const verifyPassword = (account: Account, password: string): boolean =>
-  account.password === password;

@@ -79,9 +79,6 @@ export const getSegmentOfNode = (nodeId: string): string | undefined => {
   return undefined;
 };
 
-/** Мок-пароль всех демо-учёток (вход и повторная аутентификация). */
-export const DEMO_PASSWORD = 'demo1234';
-
 export const accounts: Account[] = [
   {
     id: 'acc-1',
@@ -90,7 +87,6 @@ export const accounts: Account[] = [
     role: 'org_admin',
     orgId: 'org-alfa',
     assignedProjectIds: ['proj-alfa-net', 'proj-alfa-apps', 'proj-alfa-storage'],
-    password: DEMO_PASSWORD,
   },
   {
     id: 'acc-2',
@@ -100,7 +96,6 @@ export const accounts: Account[] = [
     orgId: 'org-alfa',
     // Проект «Хранение» не назначен: сегменты хранения недоступны (ABAC)
     assignedProjectIds: ['proj-alfa-net', 'proj-alfa-apps'],
-    password: DEMO_PASSWORD,
   },
   {
     id: 'acc-3',
@@ -109,7 +104,6 @@ export const accounts: Account[] = [
     role: 'observer',
     orgId: 'org-alfa',
     assignedProjectIds: ['proj-alfa-net'],
-    password: DEMO_PASSWORD,
   },
   {
     id: 'acc-4',
@@ -118,7 +112,6 @@ export const accounts: Account[] = [
     role: 'security_auditor',
     orgId: 'org-alfa',
     assignedProjectIds: [],
-    password: DEMO_PASSWORD,
   },
   {
     id: 'acc-5',
@@ -127,7 +120,6 @@ export const accounts: Account[] = [
     role: 'org_admin',
     orgId: 'org-beta',
     assignedProjectIds: ['proj-beta-spb'],
-    password: DEMO_PASSWORD,
   },
   {
     id: 'acc-6',
@@ -136,6 +128,5 @@ export const accounts: Account[] = [
     role: 'network_analyst',
     orgId: 'org-beta',
     assignedProjectIds: ['proj-beta-spb'],
-    password: DEMO_PASSWORD,
   },
 ];

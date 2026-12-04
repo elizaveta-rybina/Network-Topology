@@ -50,12 +50,10 @@ export interface Account {
   orgId: string;
   /** Проекты, назначенные учётной записи: определяют видимую область топологии. */
   assignedProjectIds: string[];
-  /** Мок-пароль; в реальном развёртывании хранится только хеш Argon2id. */
-  password: string;
 }
 
 /** Учётная запись без секрета — то, что разрешено видеть интерфейсу. */
-export type PublicAccount = Omit<Account, 'password'>;
+export type PublicAccount = Account;
 
 export interface Session {
   id: string;
@@ -83,27 +81,51 @@ export interface AccessDecision {
 }
 
 export type AuditAction =
-  | 'login'
-  | 'logout'
-  | 'login_failed'
-  | 'reauth'
-  | 'access_denied'
-  | 'user_created'
-  | 'role_changed'
-  | 'rights_assigned'
-  | 'rights_revoked'
-  | 'topology_exported'
-  | 'audit_searched'
-  | 'audit_exported';
+  | 'authentication.login'
+  | 'authentication.logout'
+  | 'authentication.failed'
+  | 'authentication.reauthenticated'
+  | 'access.denied'
+  | 'admin.user_created'
+  | 'admin.role_changed'
+  | 'admin.rights_assigned'
+  | 'admin.rights_revoked'
+  | 'topology.read'
+  | 'topology.search'
+  | 'topology.export'
+  | 'topology.write'
+  | 'import.staged'
+  | 'import.validation_failed'
+  | 'import.limit_exceeded'
+  | 'import.published'
+  | 'security.xss_suspected'
+  | 'audit.read'
+  | 'audit.read_failed'
+  | 'audit.search'
+  | 'audit.export'
+  | 'api.request_failed'
+  | 'storage.read_failed'
+  | 'storage.write_failed'
+  | 'security.key_accessed'
+  | 'security.key_rotated'
+  | 'security.storage_migrated';
 
 export interface AuditEvent {
   id: string;
-  timestamp: number;
+  timestamp: string;
+  requestId: string;
   actorId: string | null;
-  actorLogin: string;
   orgId: string | null;
+  segmentIds: string[];
   action: AuditAction;
-  resource: string;
-  details: string;
-  result: 'allowed' | 'denied';
+  result: 'allowed' | 'denied' | 'failed';
+  reasonCode: string;
+  volume?: {
+    requestBytes?: number;
+    responseBytes?: number;
+    nodes?: number;
+    connections?: number;
+    events?: number;
+  };
+  durationMs?: number;
 }

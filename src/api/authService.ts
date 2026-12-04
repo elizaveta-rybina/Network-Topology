@@ -3,9 +3,8 @@ import { SESSION_TTL_MS, isSessionExpired } from '../access/accessControl';
 import {
   getAccountById,
   subscribeDirectory,
-  verifyPassword,
 } from '../access/directory';
-import { logEvent } from '../access/audit';
+import { auditService } from './auditService';
 
 /**
  * Мок аутентификации: играет роль сервера. Сессия создаётся только после
@@ -28,12 +27,6 @@ const emit = () => {
 
 const newSessionId = () =>
   `sess-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
-
-const actorOf = (account: Account) => ({
-  actorId: account.id,
-  actorLogin: account.login,
-  orgId: account.orgId,
-});
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api';
 
@@ -84,19 +77,7 @@ export const authService = {
 
   async login(login: string, password: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 350));
-    let accountId: string;
-    try {
-      accountId = await startServerSession(login.trim(), password);
-    } catch (error) {
-      logEvent({
-        actor: { actorId: null, actorLogin: login, orgId: null },
-        action: 'login_failed',
-        resource: 'session',
-        details: error instanceof Error ? error.message : 'Ошибка входа',
-        result: 'denied',
-      });
-      throw error;
-    }
+    const accountId = await startServerSession(login.trim(), password);
     const account = getAccountById(accountId);
     if (!account) throw new Error('Учётная запись сервера отсутствует в локальном демо-каталоге');
 
@@ -110,20 +91,10 @@ export const authService = {
         lastReAuthAt: now, // вход сам по себе подтверждает личность
       },
     };
-    logEvent({
-      actor: actorOf(account),
-      action: 'login',
-      resource: 'session',
-      details: `Роль: ${account.role}`,
-    });
     emit();
   },
 
   async logout(): Promise<void> {
-    const account = this.getAccount();
-    if (account) {
-      logEvent({ actor: actorOf(account), action: 'logout', resource: 'session', details: '' });
-    }
     try {
       const response = await fetch(`${API_BASE_URL}/session/logout`, {
         method: 'POST',
@@ -142,19 +113,8 @@ export const authService = {
     const session = this.getValidSession();
     const account = this.getAccount();
     if (!session || !account) throw new Error('Сессия не активна');
-    if (!verifyPassword(account, password)) {
-      logEvent({
-        actor: actorOf(account),
-        action: 'reauth',
-        resource: 'session',
-        details: 'Неверный пароль при повторной аутентификации',
-        result: 'denied',
-      });
-      throw new Error('Неверный пароль');
-    }
-
+    await auditService.reauthenticate(password);
     state = { session: { ...session, lastReAuthAt: Date.now() } };
-    logEvent({ actor: actorOf(account), action: 'reauth', resource: 'session', details: 'Подтверждено паролем' });
     emit();
   },
 };

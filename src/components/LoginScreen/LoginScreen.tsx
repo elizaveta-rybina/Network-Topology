@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Role } from '../../types/access';
 import { ROLE_DESCRIPTIONS, ROLE_LABELS } from '../../access/permissions';
-import { accounts, DEMO_PASSWORD } from '../../mocks/accessData';
+import { accounts } from '../../mocks/accessData';
 import { getOrgById } from '../../access/directory';
 import { authService } from '../../api/authService';
 import { YadroLogo } from '../Logo/YadroLogo';
@@ -21,18 +21,6 @@ export const LoginScreen = () => {
     setIsSubmitting(true);
     try {
       await authService.login(login, password);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ошибка входа');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const quickLogin = async (accountLogin: string) => {
-    setError(null);
-    setIsSubmitting(true);
-    try {
-      await authService.login(accountLogin, DEMO_PASSWORD);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ошибка входа');
     } finally {
@@ -70,7 +58,7 @@ export const LoginScreen = () => {
                 key={acc.id}
                 type="button"
                 className={styles.demoAccount}
-                onClick={() => quickLogin(acc.login)}
+                onClick={() => setLogin(acc.login)}
                 disabled={isSubmitting}
               >
                 <span className={styles.demoName}>{acc.displayName}</span>
@@ -99,7 +87,7 @@ export const LoginScreen = () => {
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="demo1234"
+                placeholder="Введите пароль"
                 autoComplete="current-password"
               />
             </label>
@@ -107,7 +95,7 @@ export const LoginScreen = () => {
             <button type="submit" className={styles.submitButton} disabled={isSubmitting}>
               {isSubmitting ? 'Проверка…' : 'Войти'}
             </button>
-            <div className={styles.hint}>Демо-пароль для всех учётных записей: demo1234</div>
+            <div className={styles.hint}>Выберите учётную запись и введите пароль.</div>
           </form>
         </div>
       </div>

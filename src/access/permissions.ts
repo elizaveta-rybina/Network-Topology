@@ -14,10 +14,20 @@ export const ROLE_OPERATIONS: Record<Role, readonly Operation[]> = {
     'users:revoke',
     'projects:read',
     'projects:create',
+    'audit:read',
+    'audit:search',
+    'audit:export',
   ],
   // Аналитик сети: топология и метрики сегментов назначенных проектов;
   // экспорт ограничен политикой организации и аудируется.
-  network_analyst: ['topology:read', 'topology:filter', 'topology:export', 'topology:write'],
+  network_analyst: [
+    'topology:read',
+    'topology:filter',
+    'topology:export',
+    'topology:write',
+    'audit:read',
+    'audit:search',
+  ],
   // Наблюдатель: только просмотр разрешённой топологии, без импорта и экспорта.
   observer: ['topology:read'],
   // Аудитор безопасности: журнал событий — чтение и выгрузка, без изменений.
@@ -42,8 +52,8 @@ export const ROLE_LABELS: Record<Role, string> = {
 };
 
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
-  org_admin: 'Пользователи и проекты своей организации; назначение и отзыв прав; изменения ролей аудируются',
-  network_analyst: 'Просмотр, фильтрация и экспорт топологии назначенных проектов; экспорт ограничен политикой организации',
+  org_admin: 'Пользователи и проекты своей организации; аудит событий входа и изменений ролей своей организации',
+  network_analyst: 'Топология назначенных проектов; просмотр аудита только собственных действий с топологией',
   observer: 'Только просмотр назначенных проектов; без импорта, изменения и экспорта',
   security_auditor: 'Чтение, поиск и выгрузка журнала событий; без редактирования и удаления',
 };

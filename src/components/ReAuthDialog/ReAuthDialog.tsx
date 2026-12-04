@@ -39,7 +39,7 @@ export const ReAuthDialog = ({ reason, onSuccess, onClose }: ReAuthDialogProps) 
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="demo1234"
+            placeholder="Введите пароль"
             autoFocus
             autoComplete="current-password"
           />

@@ -12,6 +12,8 @@ dist
 dist-ssr
 *.local
 data/topology.json
+data/audit.jsonl
+data/.audit-pseudonym-key
 
 # Editor directories and files
 .vscode/*

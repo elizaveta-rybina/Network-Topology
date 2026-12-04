@@ -1,7 +1,7 @@
 import type { PublicAccount, Role } from '../types/access';
 import { authorize } from '../access/accessControl';
 import { AccessError } from '../access/errors';
-import { logEvent } from '../access/audit';
+import { auditService } from './auditService';
 import { authService } from './authService';
 import {
   createAccountRecord,
@@ -11,7 +11,6 @@ import {
   loginExists,
   updateAccountRecord,
 } from '../access/directory';
-import { DEMO_PASSWORD } from '../mocks/accessData';
 
 /**
  * Операции администратора организации: только своя организация,
@@ -25,29 +24,18 @@ const context = () => {
   return { session, account };
 };
 
-const actorOf = (account: NonNullable<ReturnType<typeof authService.getAccount>>) => ({
-  actorId: account.id,
-  actorLogin: account.login,
-  orgId: account.orgId,
-});
-
 const check = (
   operation: Parameters<typeof authorize>[2],
   resourceOrgId?: string,
-) => {
+): Promise<NonNullable<ReturnType<typeof authService.getAccount>>> => {
   const { session, account } = context();
   const decision = authorize(session, account, operation, { resourceOrgId });
   if (!decision.allowed) {
-    logEvent({
-      actor: account && actorOf(account),
-      action: 'access_denied',
-      resource: operation,
-      details: decision.reason ?? '',
-      result: 'denied',
+    return auditService.reportDenied(operation).then(() => {
+      throw new AccessError(decision);
     });
-    throw new AccessError(decision);
   }
-  return account!;
+  return Promise.resolve(account!);
 };
 
 export const adminService = {
@@ -57,7 +45,7 @@ export const adminService = {
     ownAccountId: string;
   }> => {
     await new Promise((r) => setTimeout(r, 200));
-    const account = check('users:read');
+    const account = await check('users:read');
     return {
       accounts: getAccountsOfOrg(account.orgId),
       ownAccountId: account.id,
@@ -66,7 +54,7 @@ export const adminService = {
 
   getOrgProjects: async () => {
     await new Promise((r) => setTimeout(r, 150));
-    const account = check('projects:read');
+    const account = await check('projects:read');
     return getProjectsOfOrg(account.orgId);
   },
 
@@ -78,7 +66,7 @@ export const adminService = {
     assignedProjectIds: string[];
   }): Promise<PublicAccount> => {
     await new Promise((r) => setTimeout(r, 300));
-    const account = check('users:create');
+    const account = await check('users:create');
 
     const login = input.login.trim();
     if (!login || !input.displayName.trim()) {
@@ -97,22 +85,16 @@ export const adminService = {
       role: input.role,
       orgId: account.orgId,
       assignedProjectIds: projectIds,
-      password: DEMO_PASSWORD,
     });
 
-    logEvent({
-      actor: actorOf(account),
-      action: 'user_created',
-      resource: `user:${created.login}`,
-      details: `Роль: ${created.role}, проекты: ${projectIds.join(', ') || '—'}`,
-    });
+    await auditService.recordClientEvent('admin.user_created');
     return created;
   },
 
   /** Изменение роли: цель обязана быть в той же организации; аудит обязателен. */
   changeRole: async (targetAccountId: string, newRole: Role): Promise<void> => {
     await new Promise((r) => setTimeout(r, 250));
-    const account = check('users:assign_rights');
+    const account = await check('users:assign_rights');
     const target = getAccountById(targetAccountId);
     if (!target) throw new Error('Пользователь не найден');
     if (target.orgId !== account.orgId) {
@@ -121,12 +103,7 @@ export const adminService = {
     if (target.role === newRole) return;
 
     updateAccountRecord(targetAccountId, { role: newRole });
-    logEvent({
-      actor: actorOf(account),
-      action: 'role_changed',
-      resource: `user:${target.login}`,
-      details: `${target.role} → ${newRole}`,
-    });
+    await auditService.recordClientEvent('admin.role_changed');
   },
 
   /**
@@ -135,7 +112,7 @@ export const adminService = {
    */
   setAssignedProjects: async (targetAccountId: string, projectIds: string[]): Promise<void> => {
     await new Promise((r) => setTimeout(r, 250));
-    const account = check('users:assign_rights');
+    const account = await check('users:assign_rights');
     const target = getAccountById(targetAccountId);
     if (!target) throw new Error('Пользователь не найден');
     if (target.orgId !== account.orgId) {
@@ -153,21 +130,7 @@ export const adminService = {
 
     updateAccountRecord(targetAccountId, { assignedProjectIds: next });
 
-    added.forEach((projectId) => {
-      logEvent({
-        actor: actorOf(account),
-        action: 'rights_assigned',
-        resource: `user:${target.login}`,
-        details: `Назначен проект ${projectId}`,
-      });
-    });
-    removed.forEach((projectId) => {
-      logEvent({
-        actor: actorOf(account),
-        action: 'rights_revoked',
-        resource: `user:${target.login}`,
-        details: `Отозван проект ${projectId}`,
-      });
-    });
+    if (added.length > 0) await auditService.recordClientEvent('admin.rights_assigned');
+    if (removed.length > 0) await auditService.recordClientEvent('admin.rights_revoked');
   },
 };

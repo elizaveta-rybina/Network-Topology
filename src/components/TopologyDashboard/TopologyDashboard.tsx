@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { filterTopologyData } from '../../features/filterTopology';
 import { mapToCytoscapeElements } from '../../features/mapTopology';
 import { getIncidentNodes, getIncidentTopology, type IncidentRadius } from '../../features/incidentTopology';
@@ -71,6 +71,17 @@ export const TopologyDashboard = () => {
   });
 
   const { handleZoomIn, handleZoomOut } = useGraphControls(cyRef);
+
+  useEffect(() => {
+    const query = filters.searchQuery?.trim();
+    if (!account?.id || !query) return;
+    const timer = window.setTimeout(() => {
+      void topologyService.searchTopology(query).catch((err: unknown) => {
+        setToast({ kind: 'err', text: err instanceof Error ? err.message : 'Поиск не выполнен' });
+      });
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [account?.id, filters.searchQuery]);
 
   // дашборд монтируется только при активной сессии (гейт в App),
   // здесь остаётся защита типов

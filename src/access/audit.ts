@@ -1,80 +1,32 @@
-import type { AuditAction, AuditEvent } from '../types/access';
-
-/**
- * Журнал событий безопасности. Аудитору доступны только чтение, поиск
- * и выгрузка; отдельные события фиксируются при выгрузке и поиске.
- */
-
-const STORAGE_KEY = 'topology_audit_log';
-const MAX_EVENTS = 500;
-
-const listeners = new Set<() => void>();
-let events: AuditEvent[] = load();
-
-function load(): AuditEvent[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as AuditEvent[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function persist(): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(events.slice(-MAX_EVENTS)));
-  } catch {
-    // переполнение хранилища не должно ломать приложение
-  }
-}
-
-const emit = () => listeners.forEach((l) => l());
-
-export const subscribeAudit = (listener: () => void): (() => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
-
-export const getAuditSnapshot = (): AuditEvent[] => events;
-
-let counter = 0;
-const nextEventId = () => `ev-${Date.now().toString(36)}-${(counter++).toString(36)}`;
-
-export const logEvent = (input: {
-  actor?: Pick<AuditEvent, 'actorId' | 'actorLogin' | 'orgId'> | null;
-  action: AuditAction;
-  resource: string;
-  details: string;
-  result?: AuditEvent['result'];
-}): AuditEvent => {
-  const event: AuditEvent = {
-    id: nextEventId(),
-    timestamp: Date.now(),
-    actorId: input.actor?.actorId ?? null,
-    actorLogin: input.actor?.actorLogin ?? 'аноним',
-    orgId: input.actor?.orgId ?? null,
-    action: input.action,
-    resource: input.resource,
-    details: input.details,
-    result: input.result ?? 'allowed',
-  };
-  events = [...events.slice(-MAX_EVENTS + 1), event];
-  persist();
-  emit();
-  return event;
-};
+import type { AuditAction } from '../types/access';
 
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
-  login: 'Вход в систему',
-  logout: 'Выход',
-  login_failed: 'Неудачный вход',
-  reauth: 'Повторная аутентификация',
-  access_denied: 'Отказ в доступе',
-  user_created: 'Создание пользователя',
-  role_changed: 'Изменение роли',
-  rights_assigned: 'Назначение прав',
-  rights_revoked: 'Отзыв прав',
-  topology_exported: 'Экспорт топологии',
-  audit_searched: 'Поиск по журналу',
-  audit_exported: 'Выгрузка журнала',
+  'authentication.login': 'Вход в систему',
+  'authentication.logout': 'Выход',
+  'authentication.failed': 'Ошибка аутентификации',
+  'authentication.reauthenticated': 'Повторная аутентификация',
+  'access.denied': 'Отказ в доступе',
+  'admin.user_created': 'Создание пользователя',
+  'admin.role_changed': 'Изменение роли',
+  'admin.rights_assigned': 'Назначение прав',
+  'admin.rights_revoked': 'Отзыв прав',
+  'topology.read': 'Просмотр топологии',
+  'topology.search': 'Поиск по топологии',
+  'topology.export': 'Экспорт топологии',
+  'topology.write': 'Изменение топологии',
+  'import.staged': 'Импорт подготовлен',
+  'import.validation_failed': 'Импорт не прошёл проверку',
+  'import.limit_exceeded': 'Превышен лимит импорта',
+  'import.published': 'Импорт опубликован',
+  'security.xss_suspected': 'Подозрение на XSS',
+  'audit.read': 'Просмотр журнала аудита',
+  'audit.read_failed': 'Ошибка чтения журнала аудита',
+  'audit.search': 'Поиск в журнале аудита',
+  'audit.export': 'Экспорт журнала аудита',
+  'api.request_failed': 'Ошибка API',
+  'storage.read_failed': 'Ошибка чтения хранилища',
+  'storage.write_failed': 'Ошибка записи хранилища',
+  'security.key_accessed': 'Обращение к ключу шифрования',
+  'security.key_rotated': 'Ротация ключа шифрования',
+  'security.storage_migrated': 'Миграция зашифрованного хранилища',
 };

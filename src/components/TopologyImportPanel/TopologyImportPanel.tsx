@@ -71,6 +71,7 @@ export const TopologyImportPanel = ({ onImported }: TopologyImportPanelProps) =>
         <div className={styles.preview}>
           <strong>Проверка пройдена</strong>
           <span>Узлов: {preview.nodeCount}; связей: {preview.connectionCount}</span>
+          <span>SHA-256: {preview.sha256}</span>
           <span>Временная область действует {Math.round(preview.expiresInSeconds / 60)} мин.</span>
           <button type="button" disabled={busy} onClick={() => void confirmImport()}>
             {busy ? 'Обработка…' : 'Подтвердить и опубликовать'}

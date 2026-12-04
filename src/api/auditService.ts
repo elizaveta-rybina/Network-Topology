@@ -1,81 +1,54 @@
-import type { AuditEvent } from '../types/access';
-import { authorize } from '../access/accessControl';
-import { AccessError } from '../access/errors';
-import { getAuditSnapshot, logEvent } from '../access/audit';
-import { authService } from './authService';
+import type { AuditAction, AuditEvent, Operation } from '../types/access';
 
-/**
- * Доступ к журналу событий: только аудитор безопасности.
- * Чтение — свободно; поиск и выгрузка фиксируются отдельными событиями.
- * Методов редактирования и удаления журнал не предоставляет вовсе.
- */
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api';
 
-const guard = (operation: 'audit:read' | 'audit:search' | 'audit:export') => {
-  const session = authService.getValidSession();
-  const account = authService.getAccount();
-  const decision = authorize(session, account, operation);
-  if (!decision.allowed) {
-    logEvent({
-      actor: account && { actorId: account.id, actorLogin: account.login, orgId: account.orgId },
-      action: 'access_denied',
-      resource: operation,
-      details: decision.reason ?? '',
-      result: 'denied',
-    });
-    throw new AccessError(decision);
+async function request<T>(url: string, config?: RequestInit): Promise<T> {
+  const response = await fetch(url, config);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { message?: string } | null;
+    throw new Error(body?.message ?? `Запрос аудита завершился с HTTP ${response.status}`);
   }
-  return account!;
-};
+  return response.json() as Promise<T>;
+}
 
 export const auditService = {
-  /** Список событий (свежие первыми). */
-  getEvents: async (): Promise<AuditEvent[]> => {
-    await new Promise((r) => setTimeout(r, 200));
-    guard('audit:read');
-    return [...getAuditSnapshot()].reverse();
-  },
+  getEvents: (): Promise<AuditEvent[]> =>
+    request<AuditEvent[]>(`${API_BASE_URL}/audit`),
 
-  /** Поиск по журналу — фиксируется отдельным событием аудита. */
-  searchEvents: async (query: string): Promise<AuditEvent[]> => {
-    await new Promise((r) => setTimeout(r, 200));
-    const account = guard('audit:search');
-    const q = query.trim().toLowerCase();
-    const result = [...getAuditSnapshot()]
-      .reverse()
-      .filter((e) =>
-        !q ||
-        e.actorLogin.toLowerCase().includes(q) ||
-        e.action.toLowerCase().includes(q) ||
-        e.resource.toLowerCase().includes(q) ||
-        e.details.toLowerCase().includes(q),
-      );
+  searchEvents: (query: string): Promise<AuditEvent[]> => query.trim()
+    ? request<AuditEvent[]>(`${API_BASE_URL}/audit/search`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
+    })
+    : request<AuditEvent[]>(`${API_BASE_URL}/audit`),
 
-    logEvent({
-      actor: { actorId: account.id, actorLogin: account.login, orgId: account.orgId },
-      action: 'audit_searched',
-      resource: 'audit_log',
-      details: `Запрос: «${query.trim() || '—'}», найдено: ${result.length}`,
-    });
-    return result;
-  },
+  exportEvents: (): Promise<{ fileName: string; content: string }> =>
+    request<{ fileName: string; content: string }>(`${API_BASE_URL}/audit/export`),
 
-  /** Выгрузка журнала — фиксируется отдельным событием аудита. */
-  exportEvents: async (): Promise<{ fileName: string; content: string }> => {
-    await new Promise((r) => setTimeout(r, 200));
-    const account = guard('audit:export');
-    const events = getAuditSnapshot();
+  recordClientEvent: (action: Extract<AuditAction,
+    | 'admin.user_created'
+    | 'admin.role_changed'
+    | 'admin.rights_assigned'
+    | 'admin.rights_revoked'
+  >): Promise<void> =>
+    request<void>(`${API_BASE_URL}/audit/client-event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    }),
 
-    logEvent({
-      actor: { actorId: account.id, actorLogin: account.login, orgId: account.orgId },
-      action: 'audit_exported',
-      resource: 'audit_log',
-      details: `Выгружено событий: ${events.length}`,
-    });
+  reauthenticate: (password: string): Promise<void> =>
+    request<void>(`${API_BASE_URL}/session/reauth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    }),
 
-    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-    return {
-      fileName: `audit-log-${stamp}.json`,
-      content: JSON.stringify(events, null, 2),
-    };
-  },
+  reportDenied: (operation: Operation): Promise<void> =>
+    request<void>(`${API_BASE_URL}/audit/denied`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ operation }),
+    }),
 };

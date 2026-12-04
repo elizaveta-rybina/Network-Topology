@@ -214,7 +214,7 @@ export const AdminPanel = ({ onClose }: AdminPanelProps) => {
               </button>
             </div>
             <div className={styles.hint}>
-              Пароль по умолчанию demo1234; создание требует повторной аутентификации
+              Создание пользователя имитируется в этом прототипе; серверные учётные данные не создаются.
             </div>
           </form>
         )}

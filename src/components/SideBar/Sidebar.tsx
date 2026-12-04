@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import type { ApiConnection, ApiNode, TopologyFilterOptions, TopologyStory } from '../../types/topology'
 import { getDeviceIcon, LEGEND_TYPES } from '../../styles/deviceIcons'
+import { TopologyImportPanel } from '../TopologyImportPanel/TopologyImportPanel'
 import styles from './Sidebar.module.scss'
 
 const AVAILABLE_STATES = [
@@ -44,12 +45,14 @@ interface SidebarProps {
   onAddNode: (node: ApiNode) => Promise<void>;
   onUpdateNode: (id: string, patch: Partial<ApiNode>) => Promise<void>;
   onAddConnection: (connection: ApiConnection) => Promise<void>;
+  onTopologyImported: () => Promise<void>;
   availableNodeIds: string[];
   viewMode: 'incident' | 'hierarchy';
   onViewModeChange: (mode: 'incident' | 'hierarchy') => void;
   scope: {
     roleLabel: string | null;
     orgName: string | null;
+    segmentIds: string[];
     segmentLabels: string[];
   };
 }
@@ -61,11 +64,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onFilterChange,
   selectedElement,
   scope, incidents, focusMode, focusNodeId, incidentRadius, onFocusIncident, onShowAll, onExpandIncident, story, storyStep, onStoryStepChange,
-  canEditTopology, onAddNode, onUpdateNode, onAddConnection, availableNodeIds
+  canEditTopology, onAddNode, onUpdateNode, onAddConnection, onTopologyImported, availableNodeIds
   , viewMode, onViewModeChange
 }) => {
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
-  const [newNode, setNewNode] = useState({ id: '', label: '', type: 'server', state: 'ok' as ApiNode['state'] });
+  const [newNode, setNewNode] = useState({
+    id: '',
+    label: '',
+    type: 'server',
+    state: 'ok' as ApiNode['state'],
+    segmentId: scope.segmentIds[0] ?? '',
+  });
   const [newConnection, setNewConnection] = useState({ source: '', target: '', type: 'arrow' });
   const [editLabel, setEditLabel] = useState('');
   const [editState, setEditState] = useState<ApiNode['state']>('ok');
@@ -82,7 +91,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const handleSaveNode = async () => {
     if (!newNode.id || !newNode.label) return;
     await onAddNode(newNode);
-    setNewNode({ id: '', label: '', type: 'server', state: 'ok' });
+    setNewNode({ id: '', label: '', type: 'server', state: 'ok', segmentId: scope.segmentIds[0] ?? '' });
   };
 
   const handleUpdateSelected = async () => {
@@ -101,6 +110,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button type="button" className={viewMode === 'hierarchy' ? styles.viewModeActive : ''} onClick={() => onViewModeChange('hierarchy')}>
           Иерархия сети
         </button>
+      </div>
+
+      <div className={styles.nodeSearch}>
+        <label htmlFor="topology-node-search">Поиск по узлам</label>
+        <div className={styles.searchInputWrap}>
+          <input
+            id="topology-node-search"
+            type="search"
+            value={filters.searchQuery ?? ''}
+            placeholder="Название, ID или тип устройства"
+            onChange={(event) => onFilterChange({ ...filters, searchQuery: event.target.value })}
+          />
+          {filters.searchQuery && (
+            <button
+              type="button"
+              className={styles.clearSearch}
+              aria-label="Очистить поиск"
+              onClick={() => onFilterChange({ ...filters, searchQuery: '' })}
+            >
+              ×
+            </button>
+          )}
+        </div>
+        {filters.searchQuery?.trim() && (
+          <span className={styles.searchHint}>
+            Поиск применяется к названию, ID, типу устройства и описанию проблемы
+          </span>
+        )}
       </div>
 
       <div className={styles.explainerPanel}>
@@ -205,6 +242,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className={styles.filterLabel}>Изменение топологии</div>
             <input placeholder="ID нового узла" value={newNode.id} onChange={(e) => setNewNode({ ...newNode, id: e.target.value })} />
             <input placeholder="Название узла" value={newNode.label} onChange={(e) => setNewNode({ ...newNode, label: e.target.value })} />
+            <select aria-label="Сегмент нового узла" value={newNode.segmentId} onChange={(e) => setNewNode({ ...newNode, segmentId: e.target.value })}>
+              {scope.segmentIds.map((segmentId) => <option key={segmentId} value={segmentId}>{segmentId}</option>)}
+            </select>
             <select value={newNode.type} onChange={(e) => setNewNode({ ...newNode, type: e.target.value })}>
               <option value="server">Сервер</option>
               <option value="router">Маршрутизатор</option>
@@ -234,6 +274,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button type="button" onClick={() => void onAddConnection({ id: `e-${Date.now()}`, ...newConnection })}>Добавить связь</button>
           </div>
         )}
+        {canEditTopology && <TopologyImportPanel onImported={onTopologyImported} />}
         
         <div className={styles.filterSection}>
           <div className={styles.filterLabel}>Статус</div>

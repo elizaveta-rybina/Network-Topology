@@ -135,6 +135,26 @@ export const getTopologyStyles = (theme: 'light' | 'dark' = 'light'): CytoscapeS
       },
     },
     { selector: 'edge.hierarchy-view[state = "ok"]', style: { 'line-color': colors.statusSuccess, 'target-arrow-color': colors.statusSuccess } },
+    { selector: '.connection-selection-dimmed', style: { opacity: 0.18 } },
+    {
+      selector: 'node.connection-selection-highlight',
+      style: {
+        opacity: 1,
+        'border-color': colors.accentPrimary,
+        'border-width': 4,
+        'overlay-color': colors.accentPrimary,
+        'overlay-opacity': 0.18,
+      },
+    },
+    {
+      selector: 'edge.connection-selection-highlight',
+      style: {
+        opacity: 1,
+        width: 4,
+        'line-color': colors.accentPrimary,
+        'target-arrow-color': colors.accentPrimary,
+      },
+    },
     { selector: 'edge[type = "arrow"], edge[type = "arrowed"]', style: { 'target-arrow-shape': 'triangle' } },
     { selector: 'edge[type = "vee"]', style: { 'target-arrow-shape': 'vee' } },
     { selector: 'edge[type = "diamond"]', style: { 'target-arrow-shape': 'diamond' } },

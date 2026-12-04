@@ -1,16 +1,11 @@
 import type { ApiConnection, ApiNode, TopologyResponse } from '../types/topology'
-import { mockTopology } from '../mocks/topologyData'
-import { getSegmentOfNode } from '../mocks/accessData'
 import { authorize, getAccessibleSegmentIds } from '../access/accessControl'
 import { AccessError } from '../access/errors'
 import { logEvent } from '../access/audit'
 import { authService } from './authService'
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)
-  ?? 'http://impulse.yadro.msk.ru';
-
-// Мок включён по умолчанию; для работы с реальным API задайте VITE_USE_MOCK=false
-const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
+  ?? '/api';
 const MOCK_DELAY_MS = 600;
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -37,34 +32,12 @@ const logDenied = (operation: string, reason: string) => {
   });
 };
 
-/** Вырезает из топологии только узлы разрешённых сегментов (с родительскими группами). */
-export const sliceTopologyBySegments = (
-  topology: TopologyResponse,
-  segmentIds: string[],
-): TopologyResponse => {
-  const allowed = new Set(segmentIds);
-  const nodesById = new Map(topology.nodes.map((n) => [n.id, n]));
-
-  const keep = new Set<string>();
-  for (const node of topology.nodes) {
-    const segment = getSegmentOfNode(node.id);
-    if (segment && allowed.has(segment)) {
-      // узел и вся цепочка родительских групп — для валидного компаунд-лейаута
-      let current: string | undefined = node.id;
-      while (current && nodesById.has(current)) {
-        keep.add(current);
-        current = nodesById.get(current)?.parent;
-      }
-    }
-  }
-
-  return {
-    nodes: topology.nodes.filter((n) => keep.has(n.id)),
-    connections: topology.connections.filter(
-      (c) => keep.has(c.source) && keep.has(c.target),
-    ),
-  };
-};
+export interface TopologyImportPreview {
+  importId: string;
+  nodeCount: number;
+  connectionCount: number;
+  expiresInSeconds: number;
+}
 
 export const topologyService = {
   /**
@@ -83,14 +56,7 @@ export const topologyService = {
       throw new AccessError(decision);
     }
 
-    if (USE_MOCK) {
-      const segmentIds = getAccessibleSegmentIds(account);
-      // Глубокая копия, чтобы потребители не мутировали мок-данные
-      return structuredClone(sliceTopologyBySegments(mockTopology, segmentIds));
-    }
-
-    const topology = await request<TopologyResponse>(`${BASE_URL}/topology`);
-    return sliceTopologyBySegments(topology, getAccessibleSegmentIds(account));
+    return request<TopologyResponse>(`${BASE_URL}/topology`);
   },
 
   addNode: (node: ApiNode) => request<ApiNode>(`${BASE_URL}/topology/nodes`, {
@@ -114,6 +80,17 @@ export const topologyService = {
     body: JSON.stringify(connection),
   }),
 
+  stageImport: (content: string) => request<TopologyImportPreview>(`${BASE_URL}/topology/imports`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(content),
+  }),
+
+  confirmImport: (importId: string) => request<{ nodeCount: number; connectionCount: number }>(
+    `${BASE_URL}/topology/imports/${encodeURIComponent(importId)}/confirm`,
+    { method: 'POST' },
+  ),
+
   /**
    * Экспорт топологии: только аналитик, в рамках политики организации
    * (лимит узлов на выгрузку), каждая выгрузка аудируется.
@@ -130,7 +107,7 @@ export const topologyService = {
     }
 
     const segmentIds = getAccessibleSegmentIds(account);
-    const visible = sliceTopologyBySegments(mockTopology, segmentIds);
+    const visible = await topologyService.getTopology();
     const nodeCount = visible.nodes.filter((n) => !n.parent).length;
 
     const decision = authorize(session, account, 'topology:export', { exportNodeCount: nodeCount });

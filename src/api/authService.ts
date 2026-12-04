@@ -2,7 +2,6 @@ import type { Account, Session } from '../types/access';
 import { SESSION_TTL_MS, isSessionExpired } from '../access/accessControl';
 import {
   getAccountById,
-  getAccountByLogin,
   subscribeDirectory,
   verifyPassword,
 } from '../access/directory';
@@ -36,6 +35,24 @@ const actorOf = (account: Account) => ({
   orgId: account.orgId,
 });
 
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api';
+
+const startServerSession = async (login: string, password: string): Promise<string> => {
+  const response = await fetch(`${API_BASE_URL}/session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ login, password }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { message?: string } | null;
+    throw new Error(body?.message ?? `Не удалось войти: HTTP ${response.status}`);
+  }
+  const body = await response.json() as { accountId?: unknown };
+  if (typeof body.accountId !== 'string') throw new Error('Сервер вернул некорректную сессию');
+  return body.accountId;
+};
+
 export const authService = {
   subscribe(listener: () => void): () => void {
     listeners.add(listener);
@@ -66,18 +83,22 @@ export const authService = {
   },
 
   async login(login: string, password: string): Promise<void> {
-    await new Promise((r) => setTimeout(r, 350)); // имитация обращения к серверу
-    const account = getAccountByLogin(login.trim());
-    if (!account || !verifyPassword(account, password)) {
+    await new Promise((r) => setTimeout(r, 350));
+    let accountId: string;
+    try {
+      accountId = await startServerSession(login.trim(), password);
+    } catch (error) {
       logEvent({
         actor: { actorId: null, actorLogin: login, orgId: null },
         action: 'login_failed',
         resource: 'session',
-        details: 'Неверный логин или пароль',
+        details: error instanceof Error ? error.message : 'Ошибка входа',
         result: 'denied',
       });
-      throw new Error('Неверный логин или пароль');
+      throw error;
     }
+    const account = getAccountById(accountId);
+    if (!account) throw new Error('Учётная запись сервера отсутствует в локальном демо-каталоге');
 
     const now = Date.now();
     state = {
@@ -103,8 +124,16 @@ export const authService = {
     if (account) {
       logEvent({ actor: actorOf(account), action: 'logout', resource: 'session', details: '' });
     }
-    state = { session: null };
-    emit();
+    try {
+      const response = await fetch(`${API_BASE_URL}/session/logout`, {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+      if (!response.ok) throw new Error(`Не удалось закрыть серверную сессию: HTTP ${response.status}`);
+    } finally {
+      state = { session: null };
+      emit();
+    }
   },
 
   /** Повторная аутентификация: открывает окно чувствительных операций. */

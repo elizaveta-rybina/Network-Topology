@@ -1,0 +1,74 @@
+@use "../../styles/variables" as vars;
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid vars.$bg-panel;
+  border-radius: 6px;
+  background: vars.$bg-primary;
+  color: vars.$text-primary;
+
+  h3 {
+    margin: 0;
+    font-size: .86rem;
+  }
+
+  p {
+    margin: 0;
+    color: vars.$text-muted;
+    font-size: .72rem;
+    line-height: 1.4;
+  }
+
+  button {
+    min-height: 34px;
+    border: 0;
+    border-radius: 5px;
+    background: vars.$accent-primary;
+    color: white;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: wait;
+    opacity: .65;
+  }
+}
+
+.fileLabel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  border: 1px solid vars.$bg-panel;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: .76rem;
+
+  input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid vars.$bg-panel;
+  font-size: .72rem;
+}
+
+.status, .error {
+  font-size: .72rem;
+  line-height: 1.4;
+}
+
+.status { color: vars.$text-muted; }
+.error { color: vars.$status-error; }

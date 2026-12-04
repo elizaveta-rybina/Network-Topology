@@ -8,9 +8,15 @@ const matchesList = (value: any, list?: string[]) => {
 export const isNodeMatchingFilters = (nodeData: ApiNode, filters: TopologyFilterOptions): boolean => {
   const matchesState = matchesList(nodeData.state, filters.states);
   const matchesType = matchesList(nodeData.type, filters.types);
-  const label = String(nodeData.label || '');
-  const matchesSearch = !filters.searchQuery || 
-    label.toLowerCase().includes(filters.searchQuery.toLowerCase());
+  const search = filters.searchQuery?.trim().toLowerCase();
+  const searchableText = [
+    nodeData.id,
+    nodeData.label,
+    nodeData.type,
+    nodeData.problem?.title,
+    nodeData.problem?.description,
+  ].filter(Boolean).join(' ').toLowerCase();
+  const matchesSearch = !search || searchableText.includes(search);
 
   return matchesState && matchesType && matchesSearch;
 };

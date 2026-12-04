@@ -59,6 +59,67 @@ $checkbox-size: 18px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
 }
 
+.nodeSearch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  label {
+    color: vars.$text-primary;
+    font-size: .78rem;
+    font-weight: 600;
+  }
+}
+
+.searchInputWrap {
+  position: relative;
+
+  input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 36px;
+    padding: 8px 30px 8px 10px;
+    border: 1px solid vars.$bg-panel;
+    border-radius: $radius-sm;
+    background: vars.$bg-primary;
+    color: vars.$text-primary;
+    font-size: .78rem;
+    outline: none;
+
+    &:focus {
+      border-color: vars.$accent-primary;
+    }
+  }
+}
+
+.clearSearch {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: vars.$text-muted;
+  cursor: pointer;
+  font-size: 1.1rem;
+  line-height: 1;
+
+  &:hover {
+    background: vars.$bg-secondary;
+    color: vars.$text-primary;
+  }
+}
+
+.searchHint {
+  color: vars.$text-muted;
+  font-size: .68rem;
+  line-height: 1.3;
+}
+
 .explainerPanel {
   padding: 12px;
   border: 1px solid rgba(30, 34, 171, .18);

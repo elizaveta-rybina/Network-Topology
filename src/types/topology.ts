@@ -33,6 +33,8 @@ export interface ApiNode {
   id: string;
   label: string;
   type: string;
+  /** Сегмент новых узлов; нужен серверу для разграничения доступа при импорте. */
+  segmentId?: string;
   parent?: string;
   state: NodeState;
   problem?: ProblemInfo;

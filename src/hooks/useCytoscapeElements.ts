@@ -112,11 +112,11 @@ export const useCytoscapeElements = (
         // устойчивые корни и не пытается сортировать циклы как зависимости.
         directed: false,
         circle: false,
-        spacingFactor: 1.15,
+        spacingFactor: 0.6,
         avoidOverlap: true,
         nodeDimensionsIncludeLabels: true,
         fit: true,
-        padding: 45,
+        padding: 24,
         animate: false,
       })
     } else if (needsPhysics) {
@@ -128,7 +128,7 @@ export const useCytoscapeElements = (
 
     const onStop = () => {
       if (hierarchyMode) {
-        cy.fit(cy.elements(), 45)
+        cy.fit(cy.elements(), 24)
         if (cy.zoom() < 0.2) cy.zoom(0.2)
       }
       setIsGraphReady(true)

@@ -38,7 +38,17 @@ export const registerCytoscapeEvents = (cy: Core, onElementClickRef: OnElementCl
   };
 
   const onTapNodeEdge = (evt: any) => {
-    if (onElementClickRef?.current) onElementClickRef.current(evt.target.data())
+    const target = evt.target
+    if (target.isNode()) {
+      const relatedEdges = target.connectedEdges()
+      const relatedNodes = target.union(relatedEdges.connectedNodes())
+      cy.elements().removeClass('connection-selection-highlight connection-selection-dimmed')
+      cy.elements().difference(relatedNodes.union(relatedEdges)).addClass('connection-selection-dimmed')
+      relatedNodes.addClass('connection-selection-highlight')
+      relatedEdges.addClass('connection-selection-highlight')
+    }
+
+    if (onElementClickRef?.current) onElementClickRef.current(target.data())
 
     // резервный распознаватель двойного клика по двум тапам
     const node = evt.target;
@@ -55,6 +65,7 @@ export const registerCytoscapeEvents = (cy: Core, onElementClickRef: OnElementCl
   const onTapBackground = (evt: any) => {
     if (evt.target === cy) {
       lastTapNodeId = null;
+      cy.elements().removeClass('connection-selection-highlight connection-selection-dimmed')
       if (onElementClickRef?.current) onElementClickRef.current(null);
     }
   }
@@ -97,6 +108,7 @@ export const registerCytoscapeEvents = (cy: Core, onElementClickRef: OnElementCl
     cy.off('tap', onTapBackground)
     cy.off('mouseover', 'node', onNodeMouseOver)
     cy.off('mouseout', 'node', onNodeMouseOut)
+    cy.elements().removeClass('connection-selection-highlight connection-selection-dimmed')
   }
 }
 

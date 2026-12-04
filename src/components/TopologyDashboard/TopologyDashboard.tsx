@@ -21,7 +21,7 @@ import styles from './TopologyDashboard.module.scss';
 
 export const TopologyDashboard = () => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { account, org, segmentLabels } = useSession();
+  const { account, org, segmentIds, segmentLabels } = useSession();
 
   const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
   const [isAuditPanelOpen, setIsAuditPanelOpen] = useState(false);
@@ -94,10 +94,14 @@ export const TopologyDashboard = () => {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setIsAdminPanelOpen(false);
     setIsAuditPanelOpen(false);
-    void authService.logout();
+    try {
+      await authService.logout();
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Не удалось закрыть серверную сессию');
+    }
   };
 
   const handleFocusIncident = (nodeId: string) => {
@@ -195,12 +199,14 @@ export const TopologyDashboard = () => {
           onAddNode={handleAddNode}
           onUpdateNode={handleUpdateNode}
           onAddConnection={handleAddConnection}
+          onTopologyImported={() => refetchTopology()}
           availableNodeIds={data?.nodes.map((node) => node.id) ?? []}
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
           scope={{
             roleLabel: ROLE_LABELS[account.role],
             orgName: org?.name ?? null,
+            segmentIds,
             segmentLabels,
           }}
         />

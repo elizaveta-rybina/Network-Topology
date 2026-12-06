@@ -42,10 +42,11 @@ export const useTopologyData = (account: Account | null) => {
 
   useEffect(() => {
     if (!account) {
-      setData(null);
+      queueMicrotask(() => setData(null));
       return;
     }
-    loadTopology();
+    const timer = window.setTimeout(() => void loadTopology(), 0);
+    return () => window.clearTimeout(timer);
   }, [account, loadTopology, scopeKey]);
 
   return {

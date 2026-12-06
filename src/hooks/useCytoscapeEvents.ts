@@ -1,4 +1,10 @@
-import type { Core } from 'cytoscape'
+import type {
+  Core,
+  EventObjectCore,
+  EventObjectEdge,
+  EventObjectNode,
+  NodeSingular,
+} from 'cytoscape'
 import type { MutableRefObject } from 'react'
 import { savePositionsToStorage } from '../ utils/topologyPersistence'
 import type { ApiNode, ApiConnection } from '../types/topology'
@@ -18,7 +24,7 @@ export const registerCytoscapeEvents = (cy: Core, onElementClickRef: OnElementCl
   let lastToggleAt = 0;
 
   /** Развернуть свёрнутую группу / свернуть развёрнутую. */
-  const toggleGroup = (node: any) => {
+  const toggleGroup = (node: NodeSingular) => {
     const api = cy.expandCollapse('get');
     if (!api) return;
 
@@ -37,7 +43,7 @@ export const registerCytoscapeEvents = (cy: Core, onElementClickRef: OnElementCl
     lastToggleNodeId = node.id();
   };
 
-  const onTapNodeEdge = (evt: any) => {
+  const onTapNodeEdge = (evt: EventObjectNode | EventObjectEdge) => {
     const target = evt.target
     if (target.isNode()) {
       const relatedEdges = target.connectedEdges()
@@ -56,13 +62,13 @@ export const registerCytoscapeEvents = (cy: Core, onElementClickRef: OnElementCl
     const isDoubleTap = lastTapNodeId === node.id() && now - lastTapTime <= DOUBLE_TAP_WINDOW_MS;
     lastTapNodeId = node.id();
     lastTapTime = now;
-    if (isDoubleTap) {
+    if (isDoubleTap && node.isNode()) {
       lastTapNodeId = null;
       toggleGroup(node);
     }
   }
 
-  const onTapBackground = (evt: any) => {
+  const onTapBackground = (evt: EventObjectCore) => {
     if (evt.target === cy) {
       lastTapNodeId = null;
       cy.elements().removeClass('connection-selection-highlight connection-selection-dimmed')
@@ -70,8 +76,8 @@ export const registerCytoscapeEvents = (cy: Core, onElementClickRef: OnElementCl
     }
   }
 
-  const onNodeMouseOver = (event: any) => event.target.addClass('node-hover')
-  const onNodeMouseOut = (event: any) => event.target.removeClass('node-hover')
+  const onNodeMouseOver = (event: EventObjectNode) => event.target.addClass('node-hover')
+  const onNodeMouseOut = (event: EventObjectNode) => event.target.removeClass('node-hover')
 
   // нативный dblclick: браузер применяет системный порог двойного клика,
   // поэтому медленные двойные клики тоже распознаются
@@ -84,7 +90,7 @@ export const registerCytoscapeEvents = (cy: Core, onElementClickRef: OnElementCl
     const y = e.clientY - rect.top;
 
     // верхний узел, содержащий точку (elementAtPoint в cytoscape отсутствует)
-    let hit: any = null;
+    let hit: NodeSingular | null = null;
     cy.nodes().forEach((node) => {
       const bb = node.renderedBoundingBox();
       if (x >= bb.x1 && x <= bb.x2 && y >= bb.y1 && y <= bb.y2) hit = node;

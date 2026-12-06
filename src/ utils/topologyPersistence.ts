@@ -19,6 +19,7 @@ const saveStoredPositions = (map: PosMap) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
   } catch {
+    // localStorage может быть недоступен в приватном режиме или при исчерпании квоты.
   }
 };
 

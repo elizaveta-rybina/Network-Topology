@@ -1,5 +1,3 @@
-import type cytoscape from 'cytoscape';
-
 export interface ExpandCollapseApi {
   collapse(nodes: unknown, options?: unknown): void;
   collapseRecursively(nodes: unknown, options?: unknown): void;

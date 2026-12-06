@@ -1,6 +1,6 @@
 import type { ApiNode, TopologyFilterOptions, TopologyResponse } from '../types/topology';
 
-const matchesList = (value: any, list?: string[]) => {
+const matchesList = (value: string, list?: string[]) => {
   if (!list || list.length === 0) return true;
   return list.includes(String(value));
 };

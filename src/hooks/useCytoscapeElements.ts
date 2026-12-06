@@ -1,4 +1,4 @@
-import type { Core, ElementDefinition } from 'cytoscape'
+import type { Core, ElementDefinition, Layouts } from 'cytoscape'
 import { useEffect, useRef, useState } from 'react'
 import { getMergedPositions } from '../ utils/topologyPersistence'
 import { getFcoseLayoutConfig } from '../features/layoutConfig'
@@ -88,11 +88,12 @@ export const useCytoscapeElements = (
         const newZoom = currentZoom * 1.05
         cy.zoom(newZoom)
       } catch {
+        // Начальный зум можно пропустить, если граф был разрушен во время открытия.
       }
     }
 
     if (elements.length === 0) {
-      setIsGraphReady(true)
+      queueMicrotask(() => setIsGraphReady(true))
       return
     }
 
@@ -103,7 +104,7 @@ export const useCytoscapeElements = (
       if (!node.isParent() && !mergedPositions[node.id()]) needsPhysics = true
     })
 
-    let layout: any
+    let layout: Layouts
     if (hierarchyMode) {
       layout = cy.layout({
         name: 'breadthfirst',
@@ -143,6 +144,7 @@ export const useCytoscapeElements = (
         layout?.stop()
         layout?.off('layoutstop', onStop)
       } catch {
+        // Layout уже остановлен; повторная остановка не нужна.
       }
       cy.elements().removeClass('hierarchy-view')
     }

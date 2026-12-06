@@ -1,11 +1,21 @@
 import * as argon2 from 'argon2';
 import type { Account } from '../src/types/access';
 
+interface IntegerOptionLimits {
+  name: string;
+  fallback: number;
+  minimum: number;
+  maximum: number;
+}
+
+interface CredentialConfigurationError extends Error {
+  status: 503;
+  auditAction: 'api.request_failed';
+  auditReason: 'CREDENTIALS_NOT_CONFIGURED';
+}
+
 const readIntegerOption = (
-  name: string,
-  fallback: number,
-  minimum: number,
-  maximum: number,
+  { name, fallback, minimum, maximum }: IntegerOptionLimits,
 ): number => {
   const raw = process.env[name];
   if (raw === undefined) return fallback;
@@ -18,24 +28,42 @@ const readIntegerOption = (
 
 const getArgon2Options = (): argon2.Options => ({
   type: argon2.argon2id,
-  memoryCost: readIntegerOption('ARGON2_MEMORY_KIB', 65_536, 19_456, 262_144),
-  timeCost: readIntegerOption('ARGON2_TIME_COST', 3, 2, 10),
-  parallelism: readIntegerOption('ARGON2_PARALLELISM', 1, 1, 4),
+  memoryCost: readIntegerOption({
+    name: 'ARGON2_MEMORY_KIB',
+    fallback: 65_536,
+    minimum: 19_456,
+    maximum: 262_144,
+  }),
+  timeCost: readIntegerOption({
+    name: 'ARGON2_TIME_COST',
+    fallback: 3,
+    minimum: 2,
+    maximum: 10,
+  }),
+  parallelism: readIntegerOption({
+    name: 'ARGON2_PARALLELISM',
+    fallback: 1,
+    minimum: 1,
+    maximum: 4,
+  }),
   hashLength: 32,
 });
 
 let passwordHashes: Promise<Map<string, string>> | undefined;
+
+const createCredentialsNotConfiguredError = (): CredentialConfigurationError =>
+  Object.assign(new Error('Пароль демо-учётных записей не настроен'), {
+    status: 503 as const,
+    auditAction: 'api.request_failed' as const,
+    auditReason: 'CREDENTIALS_NOT_CONFIGURED' as const,
+  });
 
 const getPasswordHashes = (accounts: Account[]): Promise<Map<string, string>> => {
   if (!passwordHashes) {
     passwordHashes = (async () => {
       const demoPassword = process.env.DEMO_PASSWORD;
       if (!demoPassword) {
-        throw Object.assign(new Error('Пароль демо-учётных записей не настроен'), {
-          status: 503,
-          auditAction: 'api.request_failed' as const,
-          auditReason: 'CREDENTIALS_NOT_CONFIGURED',
-        });
+        throw createCredentialsNotConfiguredError();
       }
       const hashes = new Map<string, string>();
       const options = getArgon2Options();

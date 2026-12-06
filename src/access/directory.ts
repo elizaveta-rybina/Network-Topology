@@ -6,7 +6,7 @@ import { accounts as seedAccounts, organizations as seedOrgs, projects as seedPr
  * Изменения выполняет только серверный слой (adminService) после проверок.
  */
 
-let orgs: Organization[] = structuredClone(seedOrgs);
+const orgs: Organization[] = structuredClone(seedOrgs);
 let projects: Project[] = structuredClone(seedProjects);
 let accounts: Account[] = structuredClone(seedAccounts);
 

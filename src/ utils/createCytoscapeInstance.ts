@@ -34,7 +34,7 @@ export const createCytoscapeInstance = (container: HTMLDivElement, theme: 'light
   })
 
   // временная отладка: доступ к инстансу из консоли
-  ;(window as any).__cy = cy
+  window.__cy = cy
   return cy
 }
 

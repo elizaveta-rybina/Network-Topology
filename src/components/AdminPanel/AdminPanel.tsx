@@ -49,7 +49,8 @@ export const AdminPanel = ({ onClose }: AdminPanelProps) => {
   }, []);
 
   useEffect(() => {
-    reload();
+    const timer = window.setTimeout(() => void reload(), 0);
+    return () => window.clearTimeout(timer);
   }, [reload]);
 
   /** Запускает операцию; при требовании повторной аутентификации — диалог. */

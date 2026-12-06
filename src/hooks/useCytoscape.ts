@@ -2,6 +2,7 @@ import type { Core, ElementDefinition } from 'cytoscape'
 import { useEffect, useRef } from 'react'
 import createCytoscapeInstance from '../ utils/createCytoscapeInstance'
 import type { ApiConnection, ApiNode } from '../types/topology'
+import { getTopologyStyles } from '../styles/topologyStyles'
 import useCytoscapeElements, { trackExpandCollapseState } from './useCytoscapeElements'
 import registerCytoscapeEvents from './useCytoscapeEvents'
 
@@ -31,27 +32,16 @@ export const useCytoscape = ({ containerRef, elements, theme = 'light', onElemen
     const unregister = registerCytoscapeEvents(cy, onElementClickRef)
 
     return () => {
-      try { unregister() } catch {}
-      try { cy.destroy() } catch {}
+      try { unregister() } catch { /* Обработчики уже сняты при разрушении графа. */ }
+      try { cy.destroy() } catch { /* Экземпляр графа уже разрушен. */ }
       cyRef.current = null
     }
-  }, [containerRef])
+  }, [containerRef, theme])
 
   useEffect(() => {
-    let mounted = true
     const cy = cyRef.current
     if (!cy) return
-
-    ;(async () => {
-      try {
-        const mod = await import('../styles/topologyStyles')
-        if (!mounted) return
-        cy.style(mod.getTopologyStyles(theme))
-      } catch {
-      }
-    })()
-
-    return () => { mounted = false }
+    cy.style(getTopologyStyles(theme))
   }, [theme])
 
   const { isGraphReady } = useCytoscapeElements(cyRef, elements, focusNodeId, highlightNodeIds, hierarchyMode)

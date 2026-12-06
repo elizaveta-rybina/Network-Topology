@@ -1,4 +1,3 @@
-import type { EdgeSingular, NodeSingular } from 'cytoscape'
 import cytoscape from 'cytoscape'
 import fcose from 'cytoscape-fcose'
 
@@ -15,8 +14,8 @@ export const getFcoseLayoutConfig = (isFirstLoad: boolean, hasSavedPositions: bo
   randomize: !hasSavedPositions,
 
   // расстояния побольше: иконки устройств не должны сливаться
-  idealEdgeLength: (_edge: EdgeSingular) => 130,
-  nodeRepulsion: (_node: NodeSingular) => 7500,
+  idealEdgeLength: () => 130,
+  nodeRepulsion: () => 7500,
   gravity: 0.25,
 
   nestingFactor: 0.1,

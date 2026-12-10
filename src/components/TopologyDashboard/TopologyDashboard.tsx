@@ -17,6 +17,8 @@ import { Sidebar } from '../SideBar/Sidebar';
 import { GraphArea } from '../GraphArea/GraphArea';
 import { AdminPanel } from '../AdminPanel/AdminPanel';
 import { AuditPanel } from '../AuditPanel/AuditPanel';
+import { GraphErrorBoundary } from '../GraphErrorBoundary/GraphErrorBoundary';
+import { TopologyTableView } from '../TopologyTableView/TopologyTableView';
 import styles from './TopologyDashboard.module.scss';
 
 export const TopologyDashboard = () => {
@@ -28,6 +30,9 @@ export const TopologyDashboard = () => {
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [focusMode, setFocusMode] = useState<'all' | 'incident'>('incident');
   const [viewMode, setViewMode] = useState<'incident' | 'hierarchy'>('incident');
+  /** Граф или облегчённый табличный просмотр (Таблица 7 — отказ отрисовки). */
+  const [renderMode, setRenderMode] = useState<'graph' | 'table'>('graph');
+  const [renderFallbackReason, setRenderFallbackReason] = useState<string | null>(null);
   const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
   const [incidentRadius, setIncidentRadius] = useState<IncidentRadius>(1);
   const [storyStep, setStoryStep] = useState<'overview' | 'path' | 'failure' | 'backup' | 'impact'>('overview');
@@ -68,6 +73,7 @@ export const TopologyDashboard = () => {
             : storyStep === 'impact' ? data.story.impactNodeIds : []
       : [],
     hierarchyMode: viewMode === 'hierarchy',
+    enabled: renderMode === 'graph',
   });
 
   const { handleZoomIn, handleZoomOut } = useGraphControls(cyRef);
@@ -131,6 +137,18 @@ export const TopologyDashboard = () => {
     setSelectedElement(null);
   };
 
+  const handleToggleRenderMode = () => {
+    setRenderMode((mode) => (mode === 'graph' ? 'table' : 'graph'));
+    setSelectedElement(null);
+  };
+
+  /** Сбой отрисовки графа: включается табличный просмотр, данные целы (Таблица 7). */
+  const handleRenderFallback = () => {
+    setRenderFallbackReason('Отрисовка графа завершилась ошибкой — включён табличный просмотр.');
+    setRenderMode('table');
+    setSelectedElement(null);
+  };
+
   const handleExpandIncident = () => {
     setIncidentRadius(2);
   };
@@ -187,6 +205,8 @@ export const TopologyDashboard = () => {
         onOpenAdminPanel={() => setIsAdminPanelOpen(true)}
         onOpenAuditPanel={() => setIsAuditPanelOpen(true)}
         onLogout={handleLogout}
+        renderMode={renderMode}
+        onToggleRenderMode={handleToggleRenderMode}
       />
 
       <div className={styles.workspace}>
@@ -222,17 +242,28 @@ export const TopologyDashboard = () => {
           }}
         />
 
-        <GraphArea
-          ref={containerRef}
-          isGraphReady={isGraphReady}
-          isLoading={isLoading}
-          hasData={!!data}
-          error={error ? String(error) : null}
-          noAccess={accessError}
-          story={data?.story}
-          showStory={viewMode === 'incident'}
-          storyStep={storyStep}
-        />
+        {renderMode === 'table' ? (
+          <TopologyTableView
+            nodes={data?.nodes ?? []}
+            connections={data?.connections ?? []}
+            onBackToGraph={handleToggleRenderMode}
+            reason={renderFallbackReason}
+          />
+        ) : (
+          <GraphErrorBoundary onFallback={handleRenderFallback}>
+            <GraphArea
+              ref={containerRef}
+              isGraphReady={isGraphReady}
+              isLoading={isLoading}
+              hasData={!!data}
+              error={error ? String(error) : null}
+              noAccess={accessError}
+              story={data?.story}
+              showStory={viewMode === 'incident'}
+              storyStep={storyStep}
+            />
+          </GraphErrorBoundary>
+        )}
       </div>
 
       {isAdminPanelOpen && <AdminPanel onClose={() => setIsAdminPanelOpen(false)} />}

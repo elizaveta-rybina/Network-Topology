@@ -37,7 +37,7 @@ export const auditService = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password }),
-    }, 'Повторная аутентификация'),
+    }, 'Повторная аутентификация', { onUnauthorized: 'ignore' }),
 
   reportDenied: (operation: Operation): Promise<void> =>
     request<void>(`${API_BASE_URL}/audit/denied`, {

@@ -4,7 +4,7 @@ import {
   getAccountById,
   subscribeDirectory,
 } from '../access/directory';
-import { API_BASE_URL, request } from './http';
+import { API_BASE_URL, request, setUnauthorizedHandler } from './http';
 import { auditService } from './auditService';
 
 /**
@@ -110,3 +110,10 @@ export const authService = {
 
 // Каталог может меняться админскими операциями — интерфейс должен перерисоваться
 subscribeDirectory(() => emit());
+
+// Сервер отверг сессию (401): локальное состояние сбрасывается —
+// дальнейшая работа возможна только после повторного входа (раздел 5).
+setUnauthorizedHandler(() => {
+  state = { session: null };
+  emit();
+});

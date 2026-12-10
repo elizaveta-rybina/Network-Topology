@@ -17,6 +17,9 @@ interface HeaderProps {
   onOpenAdminPanel: () => void;
   onOpenAuditPanel: () => void;
   onLogout: () => void;
+  /** Режим отображения: граф или облегчённая таблица (раздел 5). */
+  renderMode: 'graph' | 'table';
+  onToggleRenderMode: () => void;
 }
 
 /** Иконки переключателя темы наследуют цвет текста хедера (currentColor). */
@@ -47,7 +50,9 @@ export const Header: React.FC<HeaderProps> = ({
   onExportTopology,
   onOpenAdminPanel,
   onOpenAuditPanel,
-  onLogout
+  onLogout,
+  renderMode,
+  onToggleRenderMode
 }) => {
   return (
     <header className={styles.header}>
@@ -79,6 +84,13 @@ export const Header: React.FC<HeaderProps> = ({
             Журнал
           </button>
         )}
+        <button
+          className={styles.actionButton}
+          onClick={onToggleRenderMode}
+          title="Переключение между графом и облегчённым табличным просмотром (работает при сбое отрисовки)"
+        >
+          {renderMode === 'graph' ? 'Таблица' : 'Граф'}
+        </button>
         {canExportTopology && (
           <button className={styles.actionButton} onClick={onExportTopology} title="Экспорт видимой топологии (аудируется)">
             Экспорт

@@ -8,7 +8,7 @@ import type { Account, AuditAction, AuditEvent, Operation } from '../src/types/a
 import type { TopologyResponse } from '../src/types/topology';
 import { appendAuditEvent, appendSystemAuditEvent, readAuditEvents, type AuditWrite } from './auditLog';
 import { searchableAuditText, visibleAuditEventsFor } from './auditQuery';
-import { describeApiError } from './apiErrors';
+import { apiError, describeApiError } from './apiErrors';
 import { verifyAccountPassword } from './credentials';
 import { getRequestSize, isSuspiciousText, readBody } from './http';
 import {
@@ -22,6 +22,8 @@ import {
   validateImportInProcess,
 } from './importStaging';
 import { loadTopology, saveTopology } from './topologyStore';
+import { getOperationLimits } from './operationLimits';
+import { ConcurrencyGate, RateLimiter, withTimeout } from './resilience';
 import {
   clearedSessionCookieHeader,
   createSession,
@@ -38,9 +40,47 @@ import { createsParentCycle, isConnection, isNode, sliceBySegments } from './top
  * событие аудита записывается до отправки, поэтому результат запроса всегда
  * отражён в журнале; отказы доступа и ошибки — тоже. Бизнес-логика хранения,
  * сессий и аудита живёт в соседних модулях.
+ *
+ * Отказоустойчивость (раздел 5): запросы проходят через ограничитель
+ * параллельных задач с ограниченной очередью (перегрузка отсекается
+ * мгновенным отказом, без частичного ответа), обработка ограничена общим
+ * дедлайном, дорогая проверка паролей — отдельным ограничителем.
  */
 
+/** Общий дедлайн обработки запроса: зависшая задача не удерживает ресурсы. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * Ограничитель частоты запросов: мгновенный всплеск отсекается без
+ * очереди и без аудита каждого отброшенного запроса — иначе поток
+ * отказов сам переполнял бы журнал (flood-защита журнала, раздел 5).
+ */
+const apiRateLimiter = new RateLimiter({ capacity: 30, refillPerSecond: 30 });
+
+/** Ограничитель всех запросов API: параллельная обработка + очередь. */
+const apiGate = new ConcurrencyGate({
+  name: 'api',
+  maxConcurrent: 16,
+  maxQueue: 32,
+  reasonCode: 'API_OVERLOADED',
+  message: 'API перегружен, повторите запрос позже',
+});
+
+/**
+ * Ограничитель попыток входа: Argon2id — дорогая операция, одновременные
+ * проверки пароля не должны исчерпать память и CPU сервера.
+ */
+const loginGate = new ConcurrencyGate({
+  name: 'login',
+  maxConcurrent: 2,
+  maxQueue: 8,
+  reasonCode: 'LOGIN_BUSY',
+  message: 'Слишком много одновременных попыток входа, повторите позже',
+});
+
 const send = (response: ServerResponse, status: number, body: unknown, audit?: AuditWrite) => {
+  // Дедлайн или повторная отправка: ответ уже ушёл — второй не нужен.
+  if (response.writableEnded) return;
   const serialized = JSON.stringify(body);
   if (audit) {
     appendAuditEvent({
@@ -86,8 +126,15 @@ const requireOperation = (
   return identity;
 };
 
-const auditUnavailableResponse = (response: ServerResponse): void => {
-  send(response, 503, { message: 'Журнал аудита недоступен, операция не завершена' });
+/**
+ * Проверка пароля под ограничителем: Argon2id дорог, одновременные
+ * проверки пароля лимитированы отдельно от остальных запросов.
+ */
+const verifyPassword = (account: Account, password: string): Promise<boolean> =>
+  loginGate.run(() => verifyAccountPassword(account, password, accounts));
+
+const auditUnavailableResponse = (response: ServerResponse, message: string): void => {
+  send(response, 503, { message });
 };
 
 export const topologyApiPlugin = (seed: TopologyResponse): Plugin => ({
@@ -133,8 +180,8 @@ export const topologyApiPlugin = (seed: TopologyResponse): Plugin => ({
       const deny = (status: number, body: unknown, account: Account | null, reasonCode: string) =>
         sendAudited(status, body, 'access.denied', 'denied', reasonCode, account);
 
-      try {
-        if (request.method === 'POST' && url.pathname === '/session') {
+      /** Обработка маршрута; маршрут обязан завершиться ответом, иначе запрос уходит дальше. */
+      const handleRequest = async (): Promise<void> => {        if (request.method === 'POST' && url.pathname === '/session') {
           const body = await readBody(request);
           if (typeof body !== 'object' || body === null ||
               typeof (body as { login?: unknown }).login !== 'string' ||
@@ -142,10 +189,9 @@ export const topologyApiPlugin = (seed: TopologyResponse): Plugin => ({
             return sendAudited(400, { message: 'Некорректные данные входа' }, 'authentication.failed', 'denied', 'INVALID_LOGIN_REQUEST');
           }
           const account = getAccountByLogin((body as { login: string }).login.trim());
-          if (!account || !await verifyAccountPassword(
+          if (!account || !await verifyPassword(
             account,
             (body as { password: string }).password,
-            accounts,
           )) {
             return sendAudited(401, { message: 'Неверный логин или пароль' }, 'authentication.failed', 'denied', 'INVALID_CREDENTIALS', account ?? null);
           }
@@ -175,10 +221,9 @@ export const topologyApiPlugin = (seed: TopologyResponse): Plugin => ({
           const password = typeof body === 'object' && body !== null
             ? (body as { password?: unknown }).password
             : undefined;
-          if (typeof password !== 'string' || !await verifyAccountPassword(
+          if (typeof password !== 'string' || !await verifyPassword(
             identity.account,
             password,
-            accounts,
           )) {
             return sendAudited(
               401,
@@ -315,6 +360,18 @@ export const topologyApiPlugin = (seed: TopologyResponse): Plugin => ({
           if (!identity) return;
           const topology = loadTopology(seed);
           const visible = sliceBySegments(topology, getAccessibleSegmentIds(identity.account));
+          const limits = getOperationLimits(identity.account.role);
+          if (visible.nodes.length > limits.readMaxNodes) {
+            return sendAudited(
+              413,
+              { message: `Выдача превышает лимит роли: ${visible.nodes.length} узлов при максимуме ${limits.readMaxNodes}` },
+              'topology.read',
+              'denied',
+              'READ_NODE_LIMIT',
+              identity.account,
+              { nodes: visible.nodes.length },
+            );
+          }
           return sendAudited(
             200,
             visible,
@@ -383,13 +440,17 @@ export const topologyApiPlugin = (seed: TopologyResponse): Plugin => ({
           const visible = sliceBySegments(loadTopology(seed), getAccessibleSegmentIds(identity.account));
           const nodeCount = visible.nodes.filter((node) => !node.parent).length;
           const decision = authorize(identity.session, identity.account, 'topology:export', { exportNodeCount: nodeCount });
-          if (!decision.allowed) {
+          const limits = getOperationLimits(identity.account.role);
+          if (!decision.allowed || nodeCount > limits.exportMaxNodes) {
+            const reason = !decision.allowed
+              ? decision.reason ?? 'Экспорт запрещён политикой организации'
+              : `Экспорт превышает лимит роли: ${nodeCount} узлов при максимуме ${limits.exportMaxNodes}`;
             return sendAudited(
               403,
-              { message: decision.reason ?? 'Экспорт запрещён политикой организации' },
+              { message: reason },
               'access.denied',
               'denied',
-              'EXPORT_POLICY_DENIED',
+              !decision.allowed ? 'EXPORT_POLICY_DENIED' : 'EXPORT_ROLE_LIMIT',
               identity.account,
               { nodes: nodeCount, connections: visible.connections.length },
             );
@@ -424,6 +485,18 @@ export const topologyApiPlugin = (seed: TopologyResponse): Plugin => ({
             return sendAudited(400, { message: 'Импорт отклонён фильтром безопасности' }, 'security.xss_suspected', 'denied', 'XSS_PATTERN', identity.account);
           }
           const imported = await validateImportInProcess(content);
+          const limits = getOperationLimits(identity.account.role);
+          if (imported.nodes.length > limits.importMaxNodes ||
+              imported.connections.length > limits.importMaxConnections) {
+            return sendAudited(
+              400,
+              { message: `Импорт превышает лимит роли: до ${limits.importMaxNodes} узлов и ${limits.importMaxConnections} связей` },
+              'import.limit_exceeded',
+              'denied',
+              'IMPORT_ROLE_LIMIT',
+              identity.account,
+            );
+          }
           const sourceSha256 = sha256Hex(content);
           const current = loadTopology(seed);
           const visibleIds = new Set(sliceBySegments(current, getAccessibleSegmentIds(identity.account)).nodes.map((node) => node.id));
@@ -547,12 +620,31 @@ export const topologyApiPlugin = (seed: TopologyResponse): Plugin => ({
           return sendAudited(201, connection, 'topology.write', 'allowed', 'CONNECTION_CREATED', identity.account, { connections: 1 });
         }
 
-        return next();
+        // Маршрут не найден: передать запрос дальше (Vite отдаст 404).
+      };
+
+      try {
+        // Ограничение потока новых запросов: всплеск отсекается до
+        // обработки; отказ не пишется в журнал, чтобы flood не переполнял
+        // его сам (flood-защита — единственное исключение из аудита).
+        if (!apiRateLimiter.tryAcquire()) {
+          console.warn(JSON.stringify({ requestId, reasonCode: 'RATE_LIMITED' }));
+          return send(response, 429, { message: 'Слишком много запросов, повторите позже' });
+        }
+        await withTimeout(
+          apiGate.run(handleRequest),
+          REQUEST_TIMEOUT_MS,
+          () => apiError('Превышено время обработки запроса', {
+            status: 503,
+            auditAction: 'api.request_failed' as const,
+            auditReason: 'REQUEST_TIMEOUT',
+          }),
+        );
       } catch (error) {
         const described = describeApiError(error, url.pathname);
         if (described.auditWriteFailed) {
           console.error(JSON.stringify({ requestId, reasonCode: 'AUDIT_APPEND_FAILED' }));
-          return auditUnavailableResponse(response);
+          return auditUnavailableResponse(response, described.message);
         }
         const account = getIdentity(request)?.account ?? null;
         try {
@@ -566,8 +658,11 @@ export const topologyApiPlugin = (seed: TopologyResponse): Plugin => ({
           );
         } catch {
           console.error(JSON.stringify({ requestId, reasonCode: 'AUDIT_APPEND_FAILED' }));
-          return auditUnavailableResponse(response);
+          return auditUnavailableResponse(response, described.message);
         }
+      } finally {
+        // Известный маршрут обязан завершиться ответом; молчание — маршрута нет.
+        if (!response.writableEnded) next();
       }
     });
   },

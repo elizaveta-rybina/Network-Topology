@@ -66,7 +66,11 @@ export const describeApiError = (error: unknown, pathname: string): ApiErrorResp
     action,
     result,
     reasonCode,
-    message: status < 500 && error instanceof Error ? error.message : 'Внутренняя ошибка сервера',
+    // Сообщения 503 — всегда наши контролируемые тексты (apiError),
+    // поэтому их можно показывать; произвольные 500 не раскрываются.
+    message: error instanceof Error && (status < 500 || status === 503)
+      ? error.message
+      : 'Внутренняя ошибка сервера',
     auditWriteFailed: details.auditWriteFailed === true,
   };
 };

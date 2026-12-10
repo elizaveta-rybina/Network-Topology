@@ -16,11 +16,22 @@ import { writeFileAtomic600 } from './secureFile';
  * Журнал аудита: append-only JSONL, где каждая строка — отдельный конверт
  * AES-256-GCM (см. `server/crypto.ts`). Файл никогда не содержит открытых
  * событий; субъект записывается необратимым HMAC-псевдонимом, чтобы журнал
- * не раскрывал логины. Запись невозможна — операция, породившая событие,
- * тоже считается невыполненной (fail-closed).
+ * не раскрывал логины.
+ *
+ * Отказ журнала (Таблица 7 «SIEM или журнал недоступен»): события
+ * буферизуются в памяти процесса, чтение разрешённых данных продолжается;
+ * при исчерпании буфера блокируются опасные изменения и экспорты,
+ * а при жёстком пределе — все операции (fail-closed). После восстановления
+ * записи накопленный буфер досылается в журнал первой же операцией.
  */
 const auditPath = resolve(process.env.AUDIT_LOG_PATH ?? 'data/audit.jsonl');
 const AUDIT_PURPOSE = 'audit-log';
+/** Дальше этого объёма буфера блокируются опасные изменения и экспорты. */
+const AUDIT_BUFFER_SOFT_LIMIT = 128;
+/** Жёсткий предел: буферизация невозможна — блокируются все операции. */
+const AUDIT_BUFFER_HARD_LIMIT = 1024;
+
+const auditBuffer: AuditEvent[] = [];
 
 /** Ключ псевдонимизации: внешний секрет либо производный от мастер-ключа через HKDF. */
 const pseudonymKey = (): Buffer => {
@@ -49,6 +60,34 @@ export interface AuditWrite {
 export const pseudonymizeActorId = (actorId: string): string =>
   createHmac('sha256', pseudonymKey()).update(actorId).digest('hex').slice(0, 24);
 
+/**
+ * Опасные события — изменения и выгрузки. При переполнении буфера такие
+ * операции блокируются: неаудируемое изменение данных недопустимо.
+ */
+const isDangerousAuditAction = (action: AuditEvent['action']): boolean =>
+  action === 'topology.write' ||
+  action === 'topology.export' ||
+  action === 'audit.export' ||
+  action.startsWith('import.') ||
+  action.startsWith('admin.');
+
+const serializeAuditEvent = (event: AuditEvent): string =>
+  JSON.stringify(encryptString(JSON.stringify(event), AUDIT_PURPOSE));
+
+const appendAuditLines = (lines: string): void => {
+  mkdirSync(dirname(auditPath), { recursive: true, mode: 0o700 });
+  appendFileSync(auditPath, lines, { encoding: 'utf8', flag: 'a', mode: 0o600 });
+  chmodSync(auditPath, 0o600);
+};
+
+/** Досылает накопленный буфер в журнал; вызывается каждой записью и чтением. */
+const flushAuditBuffer = (): void => {
+  if (auditBuffer.length === 0) return;
+  const lines = auditBuffer.map(serializeAuditEvent).join('\n');
+  appendAuditLines(`${lines}\n`);
+  auditBuffer.length = 0;
+};
+
 export const appendAuditEvent = (input: AuditWrite): AuditEvent => {
   const event: AuditEvent = {
     id: randomUUID(),
@@ -64,16 +103,20 @@ export const appendAuditEvent = (input: AuditWrite): AuditEvent => {
     ...(input.durationMs === undefined ? {} : { durationMs: input.durationMs }),
   };
   try {
-    mkdirSync(dirname(auditPath), { recursive: true, mode: 0o700 });
-    const encryptedLine = JSON.stringify(encryptString(JSON.stringify(event), AUDIT_PURPOSE));
-    appendFileSync(auditPath, `${encryptedLine}\n`, {
-      encoding: 'utf8',
-      flag: 'a',
-      mode: 0o600,
-    });
-    chmodSync(auditPath, 0o600);
+    // Сначала — попытка дослать накопленное, затем новая запись.
+    flushAuditBuffer();
+    appendAuditLines(`${serializeAuditEvent(event)}\n`);
   } catch (cause) {
-    throw apiError('Журнал аудита недоступен для записи', { auditWriteFailed: true, cause });
+    // Журнал всё ещё недоступен: событие буферизуется, пока лимит не исчерпан.
+    if (auditBuffer.length >= AUDIT_BUFFER_HARD_LIMIT ||
+        (isDangerousAuditAction(event.action) && auditBuffer.length >= AUDIT_BUFFER_SOFT_LIMIT)) {
+      throw apiError('Журнал аудита недоступен или переполнен, операция не завершена', {
+        status: 503,
+        auditWriteFailed: true,
+        cause,
+      });
+    }
+    auditBuffer.push(event);
   }
   return event;
 };
@@ -111,39 +154,57 @@ const parseAuditLine = (line: string): ParsedAuditLine => {
   return { event: parsed as AuditEvent, staleKey: false, unencrypted: true };
 };
 
-const rewriteEncryptedEvents = (events: AuditEvent[]): void => {
-  const serialized = events
-    .map((event) => JSON.stringify(encryptString(JSON.stringify(event), AUDIT_PURPOSE)))
-    .join('\n');
-  writeFileAtomic600(auditPath, serialized ? `${serialized}\n` : '');
-};
-
 /**
- * Чтение журнала. Заодно журнал приводится к текущей схеме хранения:
- * открытые записи мигрируются, записи прежним ключом перешифровываются —
- * оба перехода фиксируются системными событиями аудита.
+ * Чтение журнала с восстановлением: открытые записи мигрируются, записи
+ * прежним ключом перешифровываются — оба перехода фиксируются системными
+ * событиями. Оборванная (нечитаемая) строка пропускается с предупреждением:
+ * чтение не должно падать из-за последнего сбоя записи. События, надёжно
+ * зафиксированные только в буфере, также входят в выдачу.
  */
 export const readAuditEvents = (): AuditEvent[] => {
-  if (!existsSync(auditPath)) return [];
-  const lines = readFileSync(auditPath, 'utf8').split('\n').filter((item) => item.length > 0);
-  if (lines.length === 0) return [];
+  try {
+    flushAuditBuffer();
+  } catch {
+    // Запись ещё недоступна — чтение продолжается по файлу и буферу.
+  }
 
   const events: AuditEvent[] = [];
   let needsRewrite = false;
   let keyRotation = false;
-  for (const line of lines) {
-    const parsed = parseAuditLine(line);
-    events.push(parsed.event);
-    needsRewrite ||= parsed.staleKey || parsed.unencrypted;
-    keyRotation ||= parsed.staleKey;
+  if (existsSync(auditPath)) {
+    for (const line of readFileSync(auditPath, 'utf8').split('\n').filter((item) => item.length > 0)) {
+      let parsed: ParsedAuditLine;
+      try {
+        parsed = parseAuditLine(line);
+      } catch (cause) {
+        console.error(JSON.stringify({ reasonCode: 'AUDIT_LINE_CORRUPT', cause: String(cause) }));
+        continue;
+      }
+      events.push(parsed.event);
+      needsRewrite ||= parsed.staleKey || parsed.unencrypted;
+      keyRotation ||= parsed.staleKey;
+    }
   }
 
   if (needsRewrite) {
-    rewriteEncryptedEvents(events);
-    appendSystemAuditEvent(
-      keyRotation ? 'security.key_rotated' : 'security.storage_migrated',
-      keyRotation ? 'AUDIT_LOG_REENCRYPTED' : 'AUDIT_LOG_MIGRATED',
-    );
+    // Переписать журнал может не получиться (нет прав на запись):
+    // миграция повторится при следующем чтении, но выдача не блокируется.
+    try {
+      rewriteEncryptedEvents(events);
+      appendSystemAuditEvent(
+        keyRotation ? 'security.key_rotated' : 'security.storage_migrated',
+        keyRotation ? 'AUDIT_LOG_REENCRYPTED' : 'AUDIT_LOG_MIGRATED',
+      );
+    } catch (cause) {
+      console.error(JSON.stringify({ reasonCode: 'AUDIT_REWRITE_FAILED', cause: String(cause) }));
+    }
   }
-  return events;
+  return [...events, ...auditBuffer];
+};
+
+const rewriteEncryptedEvents = (events: AuditEvent[]): void => {
+  const serialized = events
+    .map((event) => serializeAuditEvent(event))
+    .join('\n');
+  writeFileAtomic600(auditPath, serialized ? `${serialized}\n` : '');
 };

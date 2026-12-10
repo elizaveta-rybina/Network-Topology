@@ -14,14 +14,17 @@ interface UseCytoscapeProps {
   focusNodeId?: string | null
   highlightNodeIds?: string[]
   hierarchyMode?: boolean
+  /** Инстанс графа нужен только в графическом режиме (иначе — табличный просмотр). */
+  enabled?: boolean
 }
 
-export const useCytoscape = ({ containerRef, elements, theme = 'light', onElementClick, focusNodeId, highlightNodeIds = [], hierarchyMode = false }: UseCytoscapeProps) => {
+export const useCytoscape = ({ containerRef, elements, theme = 'light', onElementClick, focusNodeId, highlightNodeIds = [], hierarchyMode = false, enabled = true }: UseCytoscapeProps) => {
   const cyRef = useRef<Core | null>(null)
   const onElementClickRef = useRef<((el: ApiNode | ApiConnection | null) => void) | null>(null)
   useEffect(() => { onElementClickRef.current = onElementClick ?? null }, [onElementClick])
 
   useEffect(() => {
+    if (!enabled) return
     const container = containerRef.current
     if (!container) return
 
@@ -36,7 +39,7 @@ export const useCytoscape = ({ containerRef, elements, theme = 'light', onElemen
       try { cy.destroy() } catch { /* Экземпляр графа уже разрушен. */ }
       cyRef.current = null
     }
-  }, [containerRef, theme])
+  }, [containerRef, theme, enabled])
 
   useEffect(() => {
     const cy = cyRef.current

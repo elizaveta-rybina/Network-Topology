@@ -6,7 +6,7 @@ import type {
   NodeSingular,
 } from 'cytoscape'
 import type { MutableRefObject } from 'react'
-import { savePositionsToStorage } from '../ utils/topologyPersistence'
+import { savePositionsToStorage } from '../utils/topologyPersistence'
 import type { ApiNode, ApiConnection } from '../types/topology'
 
 export type OnElementClickRef = MutableRefObject<((el: ApiNode | ApiConnection | null) => void) | null>

@@ -1,17 +1,18 @@
 import * as argon2 from 'argon2';
 import type { Account } from '../src/types/access';
+import { apiError } from './apiErrors';
 
+/**
+ * Пароли демо-учётных записей хешируются Argon2id с индивидуальной солью;
+ * хеши и пароль существуют только в памяти серверного процесса и никогда
+ * не передаются в браузер или журнал. Параметры хеширования ограничены
+ * диапазонами, чтобы неверно настроенное окружение не ослабляло хеш.
+ */
 interface IntegerOptionLimits {
   name: string;
   fallback: number;
   minimum: number;
   maximum: number;
-}
-
-interface CredentialConfigurationError extends Error {
-  status: 503;
-  auditAction: 'api.request_failed';
-  auditReason: 'CREDENTIALS_NOT_CONFIGURED';
 }
 
 const readIntegerOption = (
@@ -51,19 +52,16 @@ const getArgon2Options = (): argon2.Options => ({
 
 let passwordHashes: Promise<Map<string, string>> | undefined;
 
-const createCredentialsNotConfiguredError = (): CredentialConfigurationError =>
-  Object.assign(new Error('Пароль демо-учётных записей не настроен'), {
-    status: 503 as const,
-    auditAction: 'api.request_failed' as const,
-    auditReason: 'CREDENTIALS_NOT_CONFIGURED' as const,
-  });
-
 const getPasswordHashes = (accounts: Account[]): Promise<Map<string, string>> => {
   if (!passwordHashes) {
     passwordHashes = (async () => {
       const demoPassword = process.env.DEMO_PASSWORD;
       if (!demoPassword) {
-        throw createCredentialsNotConfiguredError();
+        throw apiError('Пароль демо-учётных записей не настроен', {
+          status: 503,
+          auditAction: 'api.request_failed',
+          auditReason: 'CREDENTIALS_NOT_CONFIGURED',
+        });
       }
       const hashes = new Map<string, string>();
       const options = getArgon2Options();

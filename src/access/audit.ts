@@ -1,4 +1,11 @@
-import type { AuditAction } from '../types/access';
+import type { AuditAction, AuditEvent } from '../types/access';
+
+/** Метки результатов событий аудита для интерфейса. */
+export const AUDIT_RESULT_LABELS: Record<AuditEvent['result'], string> = {
+  allowed: 'успех',
+  denied: 'отказ',
+  failed: 'ошибка',
+};
 
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'authentication.login': 'Вход в систему',

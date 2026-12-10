@@ -4,6 +4,7 @@ import {
   getAccountById,
   subscribeDirectory,
 } from '../access/directory';
+import { API_BASE_URL, request } from './http';
 import { auditService } from './auditService';
 
 /**
@@ -28,20 +29,12 @@ const emit = () => {
 const newSessionId = () =>
   `sess-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api';
-
 const startServerSession = async (login: string, password: string): Promise<string> => {
-  const response = await fetch(`${API_BASE_URL}/session`, {
+  const body = await request<{ accountId?: unknown }>(`${API_BASE_URL}/session`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
     body: JSON.stringify({ login, password }),
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => null) as { message?: string } | null;
-    throw new Error(body?.message ?? `Не удалось войти: HTTP ${response.status}`);
-  }
-  const body = await response.json() as { accountId?: unknown };
+  }, 'Не удалось войти');
   if (typeof body.accountId !== 'string') throw new Error('Сервер вернул некорректную сессию');
   return body.accountId;
 };
@@ -96,11 +89,7 @@ export const authService = {
 
   async logout(): Promise<void> {
     try {
-      const response = await fetch(`${API_BASE_URL}/session/logout`, {
-        method: 'POST',
-        credentials: 'same-origin',
-      });
-      if (!response.ok) throw new Error(`Не удалось закрыть серверную сессию: HTTP ${response.status}`);
+      await request(`${API_BASE_URL}/session/logout`, { method: 'POST' }, 'Не удалось закрыть серверную сессию');
     } finally {
       state = { session: null };
       emit();

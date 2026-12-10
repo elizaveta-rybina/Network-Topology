@@ -10,7 +10,7 @@ import { useSession } from '../../hooks/useSession';
 import { canRole, ROLE_LABELS } from '../../access/permissions';
 import { topologyService } from '../../api/topologyService';
 import { authService } from '../../api/authService';
-import { downloadFile } from '../../ utils/downloadFile';
+import { downloadFile } from '../../utils/downloadFile';
 
 import { Header } from '../Header/Header';
 import { Sidebar } from '../SideBar/Sidebar';

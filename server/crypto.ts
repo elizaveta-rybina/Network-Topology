@@ -1,5 +1,18 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 
+/**
+ * Криптопримитивы шифрования при хранении (encryption at rest).
+ *
+ * Схема: мастер-ключ 32 байта приходит из окружения (`APP_MASTER_KEY`,
+ * Base64) и никогда не хранится рядом с данными. Для каждой цели (топология,
+ * журнал аудита, псевдонимизация) выводится отдельный ключ HKDF-SHA-256,
+ * поэтому компрометация одной производной не затрагивает остальные. Данные
+ * шифруются AES-256-GCM: случайный 96-битный nonce, тег целостности 128 бит,
+ * AAD привязывает шифротекст к назначению (purpose) и версии ключа (keyId) —
+ * конверт нельзя переиспользовать для другой цели или подменить ключ.
+ * Ротация: `APP_PREVIOUS_MASTER_KEY` + `APP_PREVIOUS_MASTER_KEY_ID` позволяют
+ * читать данные прежним ключом; перешифрование делают модули хранения.
+ */
 const ENVELOPE_FORMAT = 'network-topology-encrypted-v1';
 const ALGORITHM = 'AES-256-GCM';
 const AAD_PREFIX = 'network-topology';

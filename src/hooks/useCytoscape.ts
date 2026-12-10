@@ -1,6 +1,6 @@
 import type { Core, ElementDefinition } from 'cytoscape'
 import { useEffect, useRef } from 'react'
-import createCytoscapeInstance from '../ utils/createCytoscapeInstance'
+import createCytoscapeInstance from '../utils/createCytoscapeInstance'
 import type { ApiConnection, ApiNode } from '../types/topology'
 import { getTopologyStyles } from '../styles/topologyStyles'
 import useCytoscapeElements, { trackExpandCollapseState } from './useCytoscapeElements'

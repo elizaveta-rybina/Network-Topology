@@ -1,30 +1,24 @@
 import type { AuditAction, AuditEvent, Operation } from '../types/access';
+import { API_BASE_URL, request } from './http';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api';
-
-async function request<T>(url: string, config?: RequestInit): Promise<T> {
-  const response = await fetch(url, config);
-  if (!response.ok) {
-    const body = await response.json().catch(() => null) as { message?: string } | null;
-    throw new Error(body?.message ?? `Запрос аудита завершился с HTTP ${response.status}`);
-  }
-  return response.json() as Promise<T>;
-}
-
+/**
+ * Журнал аудита: только чтение, поиск и выгрузка. Сами запросы к журналу
+ * сервер записывает в журнал отдельными событиями.
+ */
 export const auditService = {
   getEvents: (): Promise<AuditEvent[]> =>
-    request<AuditEvent[]>(`${API_BASE_URL}/audit`),
+    request<AuditEvent[]>(`${API_BASE_URL}/audit`, {}, 'Запрос аудита'),
 
   searchEvents: (query: string): Promise<AuditEvent[]> => query.trim()
     ? request<AuditEvent[]>(`${API_BASE_URL}/audit/search`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query }),
-    })
-    : request<AuditEvent[]>(`${API_BASE_URL}/audit`),
+    }, 'Запрос аудита')
+    : request<AuditEvent[]>(`${API_BASE_URL}/audit`, {}, 'Запрос аудита'),
 
   exportEvents: (): Promise<{ fileName: string; content: string }> =>
-    request<{ fileName: string; content: string }>(`${API_BASE_URL}/audit/export`),
+    request<{ fileName: string; content: string }>(`${API_BASE_URL}/audit/export`, {}, 'Экспорт журнала аудита'),
 
   recordClientEvent: (action: Extract<AuditAction,
     | 'admin.user_created'
@@ -36,19 +30,19 @@ export const auditService = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action }),
-    }),
+    }, 'Запись события аудита'),
 
   reauthenticate: (password: string): Promise<void> =>
     request<void>(`${API_BASE_URL}/session/reauth`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password }),
-    }),
+    }, 'Повторная аутентификация'),
 
   reportDenied: (operation: Operation): Promise<void> =>
     request<void>(`${API_BASE_URL}/audit/denied`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ operation }),
-    }),
+    }, 'Отчёт об отказе доступа'),
 };

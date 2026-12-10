@@ -1,6 +1,6 @@
 import type { Core, ElementDefinition, Layouts } from 'cytoscape'
 import { useEffect, useRef, useState } from 'react'
-import { getMergedPositions } from '../ utils/topologyPersistence'
+import { getMergedPositions } from '../utils/topologyPersistence'
 import { getFcoseLayoutConfig } from '../features/layoutConfig'
 
 /** Группы, развернутые пользователем вручную (переживают смену фильтров). */

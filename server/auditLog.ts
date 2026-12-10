@@ -1,16 +1,28 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import type { AuditEvent } from '../src/types/access';
+import type { AuditAction, AuditEvent } from '../src/types/access';
 import {
   decryptString,
   deriveCurrentKey,
   encryptString,
   getCurrentKeyId,
   isEncryptedEnvelope,
-} from './crypto.ts';
+} from './crypto';
+import { apiError } from './apiErrors';
+import { writeFileAtomic600 } from './secureFile';
 
+/**
+ * Журнал аудита: append-only JSONL, где каждая строка — отдельный конверт
+ * AES-256-GCM (см. `server/crypto.ts`). Файл никогда не содержит открытых
+ * событий; субъект записывается необратимым HMAC-псевдонимом, чтобы журнал
+ * не раскрывал логины. Запись невозможна — операция, породившая событие,
+ * тоже считается невыполненной (fail-closed).
+ */
 const auditPath = resolve(process.env.AUDIT_LOG_PATH ?? 'data/audit.jsonl');
+const AUDIT_PURPOSE = 'audit-log';
+
+/** Ключ псевдонимизации: внешний секрет либо производный от мастер-ключа через HKDF. */
 const pseudonymKey = (): Buffer => {
   const configured = process.env.AUDIT_PSEUDONYM_KEY;
   if (configured) {
@@ -19,33 +31,6 @@ const pseudonymKey = (): Buffer => {
     return key;
   }
   return deriveCurrentKey('audit-pseudonym');
-};
-
-const writeEncryptedEvents = (events: AuditEvent[]): void => {
-  const temporaryPath = `${auditPath}.${randomUUID()}.tmp`;
-  try {
-    mkdirSync(dirname(auditPath), { recursive: true, mode: 0o700 });
-    const serialized = events
-      .map((event) => JSON.stringify(encryptString(JSON.stringify(event), 'audit-log')))
-      .join('\n');
-    writeFileSync(temporaryPath, serialized ? `${serialized}\n` : '', {
-      encoding: 'utf8',
-      flag: 'wx',
-      mode: 0o600,
-    });
-    renameSync(temporaryPath, auditPath);
-    chmodSync(auditPath, 0o600);
-  } catch (cause) {
-    try {
-      unlinkSync(temporaryPath);
-    } catch (cleanupError) {
-      if (typeof cleanupError !== 'object' || cleanupError === null ||
-          !('code' in cleanupError) || cleanupError.code !== 'ENOENT') {
-        throw cleanupError;
-      }
-    }
-    throw cause;
-  }
 };
 
 export interface AuditWrite {
@@ -60,6 +45,7 @@ export interface AuditWrite {
   durationMs?: number;
 }
 
+/** Необратимый псевдоним субъекта: по журналу нельзя восстановить логин. */
 export const pseudonymizeActorId = (actorId: string): string =>
   createHmac('sha256', pseudonymKey()).update(actorId).digest('hex').slice(0, 24);
 
@@ -79,7 +65,7 @@ export const appendAuditEvent = (input: AuditWrite): AuditEvent => {
   };
   try {
     mkdirSync(dirname(auditPath), { recursive: true, mode: 0o700 });
-    const encryptedLine = JSON.stringify(encryptString(JSON.stringify(event), 'audit-log'));
+    const encryptedLine = JSON.stringify(encryptString(JSON.stringify(event), AUDIT_PURPOSE));
     appendFileSync(auditPath, `${encryptedLine}\n`, {
       encoding: 'utf8',
       flag: 'a',
@@ -87,44 +73,77 @@ export const appendAuditEvent = (input: AuditWrite): AuditEvent => {
     });
     chmodSync(auditPath, 0o600);
   } catch (cause) {
-    throw Object.assign(new Error('Журнал аудита недоступен для записи'), {
-      auditWriteFailed: true,
-      cause,
-    });
+    throw apiError('Журнал аудита недоступен для записи', { auditWriteFailed: true, cause });
   }
   return event;
 };
 
+/** Системное событие без субъекта: запуск API, миграция и ротация ключей. */
+export const appendSystemAuditEvent = (action: AuditAction, reasonCode: string): AuditEvent =>
+  appendAuditEvent({
+    requestId: randomUUID(),
+    actorId: null,
+    orgId: null,
+    segmentIds: [],
+    action,
+    result: 'allowed',
+    reasonCode,
+  });
+
+interface ParsedAuditLine {
+  event: AuditEvent;
+  /** Запись сделана прежним ключом — журнал нужно перешифровать. */
+  staleKey: boolean;
+  /** Незашифрованная запись — журнал нужно мигрировать. */
+  unencrypted: boolean;
+}
+
+const parseAuditLine = (line: string): ParsedAuditLine => {
+  const parsed = JSON.parse(line) as unknown;
+  if (isEncryptedEnvelope(parsed)) {
+    const { plaintext, keyId } = decryptString(parsed, AUDIT_PURPOSE);
+    return {
+      event: JSON.parse(plaintext) as AuditEvent,
+      staleKey: keyId !== getCurrentKeyId(),
+      unencrypted: false,
+    };
+  }
+  return { event: parsed as AuditEvent, staleKey: false, unencrypted: true };
+};
+
+const rewriteEncryptedEvents = (events: AuditEvent[]): void => {
+  const serialized = events
+    .map((event) => JSON.stringify(encryptString(JSON.stringify(event), AUDIT_PURPOSE)))
+    .join('\n');
+  writeFileAtomic600(auditPath, serialized ? `${serialized}\n` : '');
+};
+
+/**
+ * Чтение журнала. Заодно журнал приводится к текущей схеме хранения:
+ * открытые записи мигрируются, записи прежним ключом перешифровываются —
+ * оба перехода фиксируются системными событиями аудита.
+ */
 export const readAuditEvents = (): AuditEvent[] => {
   if (!existsSync(auditPath)) return [];
+  const lines = readFileSync(auditPath, 'utf8').split('\n').filter((item) => item.length > 0);
+  if (lines.length === 0) return [];
+
   const events: AuditEvent[] = [];
   let needsRewrite = false;
   let keyRotation = false;
-  for (const line of readFileSync(auditPath, 'utf8').split('\n').filter((item) => item.length > 0)) {
-    const parsed = JSON.parse(line) as unknown;
-    if (isEncryptedEnvelope(parsed)) {
-      const { plaintext, keyId } = decryptString(parsed, 'audit-log');
-      events.push(JSON.parse(plaintext) as AuditEvent);
-      if (keyId !== getCurrentKeyId()) {
-        needsRewrite = true;
-        keyRotation = true;
-      }
-    } else {
-      events.push(parsed as AuditEvent);
-      needsRewrite = true;
-    }
+  for (const line of lines) {
+    const parsed = parseAuditLine(line);
+    events.push(parsed.event);
+    needsRewrite ||= parsed.staleKey || parsed.unencrypted;
+    keyRotation ||= parsed.staleKey;
   }
+
   if (needsRewrite) {
-    writeEncryptedEvents(events);
-    appendAuditEvent({
-      requestId: randomUUID(),
-      actorId: null,
-      orgId: null,
-      segmentIds: [],
-      action: keyRotation ? 'security.key_rotated' : 'security.storage_migrated',
-      result: 'allowed',
-      reasonCode: keyRotation ? 'AUDIT_LOG_REENCRYPTED' : 'AUDIT_LOG_MIGRATED',
-    });
+    rewriteEncryptedEvents(events);
+    appendSystemAuditEvent(
+      keyRotation ? 'security.key_rotated' : 'security.storage_migrated',
+      keyRotation ? 'AUDIT_LOG_REENCRYPTED' : 'AUDIT_LOG_MIGRATED',
+    );
   }
   return events;
 };

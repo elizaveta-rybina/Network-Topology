@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AuditEvent } from '../../types/access';
-import { AUDIT_ACTION_LABELS } from '../../access/audit';
+import { AUDIT_ACTION_LABELS, AUDIT_RESULT_LABELS } from '../../access/audit';
 import { auditService } from '../../api/auditService';
-import { downloadFile } from '../../ utils/downloadFile';
+import { downloadFile } from '../../utils/downloadFile';
 import { canRole } from '../../access/permissions';
 import { useSession } from '../../hooks/useSession';
 import { Modal } from '../Modal/Modal';
@@ -122,7 +122,7 @@ export const AuditPanel = ({ onClose }: AuditPanelProps) => {
                 <td>{AUDIT_ACTION_LABELS[event.action]}</td>
                 <td>
                   <span className={event.result !== 'allowed' ? styles.deniedBadge : styles.allowedBadge}>
-                    {event.result === 'denied' ? 'отказ' : event.result === 'failed' ? 'ошибка' : 'успех'}
+                    {AUDIT_RESULT_LABELS[event.result]}
                   </span>
                   <div className={styles.monoCell}>{event.reasonCode}</div>
                 </td>
